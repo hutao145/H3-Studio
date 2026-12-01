@@ -220,6 +220,7 @@ private fun MotionAssets(mode: String) {
 
 @Composable
 private fun PromptCard(mode: String) {
+    val navigator = LocalNavigator.current
     val f = Store.form(mode)
     Panel(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp), insideMargin = PaddingValues(4.dp)) {
         TextField(
@@ -242,7 +243,7 @@ private fun PromptCard(mode: String) {
                 Icon(MiuixIcons.Symbol.Delete.toImageVector(), contentDescription = "清空描述", modifier = Modifier.size(20.dp),
                     tint = if (f.optString("prompt").isBlank()) MiuixTheme.colorScheme.disabledOnSecondaryVariant else MiuixTheme.colorScheme.onSurfaceVariantSummary)
             }
-            IconButton(onClick = { Ui.open("prompt") }, minHeight = 48.dp, minWidth = 48.dp) {
+            IconButton(onClick = { navigator.open(AppPage.Prompt) }, minHeight = 48.dp, minWidth = 48.dp) {
                 Icon(MiuixIcons.Symbol.FullScreen.toImageVector(), contentDescription = "展开编辑", modifier = Modifier.size(20.dp))
             }
         }
@@ -302,6 +303,7 @@ private fun References(mode: String) {
 
 @Composable
 private fun Settings(mode: String) {
+    val navigator = LocalNavigator.current
     val f = Store.form(mode)
     val image = mode == "image"
     val motion = mode == "motion"
@@ -365,7 +367,7 @@ private fun Settings(mode: String) {
             )
         }
     }
-    ArrowPreference(title = "高级设置", onClick = { Ui.open("advanced") })
+    ArrowPreference(title = "高级设置", onClick = { navigator.open(AppPage.Advanced) })
 }
 
 @Composable

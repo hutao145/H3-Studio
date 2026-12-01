@@ -99,10 +99,10 @@ private val TITLES = mapOf(
     "source:image" to "添加图片", "source:video" to "添加视频", "source:any" to "添加素材",
     "library:image" to "图片素材库", "library:video" to "视频素材库",
     "computer:image" to "电脑图片", "computer:video" to "电脑视频", "computer:audio" to "电脑音频",
-    "project" to "视频项目", "clips" to "选择片段", "prompt" to "编辑描述", "tokens" to "引用素材",
-    "clear" to "清空描述？", "advanced" to "高级设置", "refs" to "角色图片", "stop" to "停止当前生成？",
-    "source:audio" to "添加音频", "library:audio" to "音频素材库", "loras" to "风格模型（LoRA）",
-    "browse-clips" to "项目片段", "submission-error" to "提交失败",
+    "project" to "视频项目", "clips" to "选择片段", "tokens" to "引用素材",
+    "clear" to "清空描述？", "refs" to "角色图片", "stop" to "停止当前生成？",
+    "source:audio" to "添加音频", "library:audio" to "音频素材库",
+    "browse-clips" to "项目片段", "submission-error" to "提交失败", "output-actions" to "作品操作",
 )
 
 @Composable
@@ -182,12 +182,10 @@ fun Sheets() {
                 shown == "project" -> Projects()
                 shown == "clips" -> Clips()
                 shown == "browse-clips" -> Clips(browse = true)
-                shown == "prompt" -> PromptEditor()
+                shown == "output-actions" -> OutputActions()
                 shown == "tokens" -> Tokens()
                 shown == "clear" -> Confirm("清空") { Store.edit { put("prompt", "") } }
                 shown == "stop" -> Confirm("停止生成") { Store.stop() }
-                shown == "advanced" -> Advanced()
-                shown == "loras" -> LoraSheet()
                 shown == "submission-error" -> {
                     Text(Store.submissionError.orEmpty(), modifier = Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()))
                     TextButton(text = "返回调整", onClick = { Ui.close() }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
@@ -473,6 +471,7 @@ private fun Projects() {
 
 @Composable
 private fun Clips(browse: Boolean = false) {
+    val navigator = LocalNavigator.current
     var loading by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) { Store.request { try { Store.loadClips() } finally { loading = false } } }
     val f = Store.form()
@@ -491,7 +490,7 @@ private fun Clips(browse: Boolean = false) {
             val canRefine = clip.optString("stage_revision").isNotEmpty() &&
                 clip.optJSONObject("variants")?.optJSONObject("一采")?.optBoolean("has_latent") == true
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 6.dp).clickable {
-                if (browse) { if (clip.optBoolean("has_video")) Store.previewOutput = Store.clipOutput(clip) }
+                if (browse) { if (clip.optBoolean("has_video")) navigator.media(Store.clipOutput(clip)) }
                 else {
                     Store.edit {
                     if (refine) put("refine", clip.optString("clip_id")).put("revision", clip.optString("stage_revision"))
@@ -525,21 +524,6 @@ private fun Clips(browse: Boolean = false) {
 }
 
 @Composable
-private fun PromptEditor() {
-    val f = Store.form()
-    TextField(
-        value = f.optString("prompt"),
-        onValueChange = { text -> Store.edit { put("prompt", text) } },
-        minLines = 12,
-        maxLines = 16,
-        modifier = Modifier.fillMaxWidth(),
-    )
-    Button(onClick = { Ui.close() }, colors = ButtonDefaults.buttonColorsPrimary(), modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
-        Text("完成", color = MiuixTheme.colorScheme.onPrimary)
-    }
-}
-
-@Composable
 private fun Tokens() {
     val f = Store.form()
     var audioIndex = 0
@@ -554,53 +538,6 @@ private fun Tokens() {
             Store.edit { put("prompt", optString("prompt") + token) }
             Ui.close()
         })
-    }
-}
-
-@Composable
-private fun Advanced() {
-    val f = Store.form()
-    val video = Store.mode != "image"
-    Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState())) {
-        SwitchPreference(checked = f.optBoolean("random", true), onCheckedChange = { v -> Store.edit { put("random", v) } }, title = "随机种子")
-        if (!f.optBoolean("random", true)) NumberField("固定种子", f.optString("seed")) { Store.edit { put("seed", it.toLongOrNull() ?: 0) } }
-        NumberField("参考图像素量（百万）", f.optString("refMP")) { v -> v.toDoubleOrNull()?.let { Store.edit { put("refMP", it) } } }
-        NumberField("画面像素量（百万）", f.optString("mp")) { v -> v.toDoubleOrNull()?.let { Store.edit { put("mp", it) } } }
-        if (video) {
-            val ratios = listOf("1:1", "5:4", "4:3", "3:2", "16:9", "1.85:1", "2:1", "21:9", "2.39:1", "自定义")
-            OverlayDropdownPreference(items = ratios, selectedIndex = ratios.indexOf(f.optString("ratio")).coerceAtLeast(0), title = "全部比例",
-                onSelectedIndexChange = { index -> Store.edit { put("ratio", ratios[index]) } })
-            OverlayDropdownPreference(items = listOf("横屏", "竖屏"), selectedIndex = if (f.optString("orientation") == "竖") 1 else 0, title = "方向",
-                onSelectedIndexChange = { index -> Store.edit { put("orientation", if (index == 1) "竖" else "横") } })
-            if (f.optString("ratio") == "自定义") {
-                NumberField("宽度（像素）", f.optString("customWidth")) { value -> value.toIntOrNull()?.let { Store.edit { put("customWidth", it) } } }
-                NumberField("高度（像素）", f.optString("customHeight")) { value -> value.toIntOrNull()?.let { Store.edit { put("customHeight", it) } } }
-            }
-            NumberField("成片放大倍率", f.optString("upscale")) { v -> v.toDoubleOrNull()?.let { Store.edit { put("upscale", it) } } }
-            NumberField("草稿采样步数", f.optString("first")) { v -> v.toIntOrNull()?.let { Store.edit { put("first", it) } } }
-            NumberField("细化采样步数", f.optString("second")) { v -> v.toIntOrNull()?.let { Store.edit { put("second", it) } } }
-            val contextFrames = listOf("5", "22", "39", "56")
-            OverlayDropdownPreference(items = contextFrames.map { "$it 帧" }, selectedIndex = contextFrames.indexOf(f.optString("context")).coerceAtLeast(0), title = "接续参考帧数",
-                onSelectedIndexChange = { index -> Store.edit { put("context", contextFrames[index]) } })
-            if (Store.mode == "video") {
-                NumberField("时长（秒）", f.optString("seconds")) { value -> value.toDoubleOrNull()?.let { Store.edit { put("seconds", it).put("follow", false) } } }
-                SwitchPreference(checked = f.optBoolean("audioContext"), onCheckedChange = { value -> Store.edit { put("audioContext", value) } }, title = "同时接续声音")
-                if (f.optBoolean("audioContext")) NumberField("声音接续帧数", f.optString("audioFrames")) { value -> value.toIntOrNull()?.let { Store.edit { put("audioFrames", it) } } }
-                SwitchPreference(checked = f.optBoolean("pad"), onCheckedChange = { value -> Store.edit { put("pad", value) } }, title = "保留参考视频结尾")
-            }
-        }
-        ArrowPreference(title = "风格模型（LoRA）", summary = "${f.cards("loras").size} 个", onClick = { Ui.open("loras") })
-        if (Store.mode == "motion") {
-            Spacer(Modifier.height(12.dp))
-            TextField(
-                value = f.optString("detailPrompt"),
-                onValueChange = { text -> Store.edit { put("detailPrompt", text) } },
-                label = "二采细节描述",
-                minLines = 4,
-                maxLines = 8,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
     }
 }
 
@@ -635,6 +572,7 @@ private fun RoleImages() {
 
 @Composable
 private fun CardSheet(key: String, index: Int) {
+    val navigator = LocalNavigator.current
     val cards = Store.form().cards(key)
     val card = cards.getOrNull(index) ?: return
     val url = if (key == "images") Store.api.view(card.optString("filename"), card.optString("subfolder"), card.optString("type", "input"))
@@ -644,7 +582,7 @@ private fun CardSheet(key: String, index: Int) {
         model = url,
         contentDescription = card.optString("name"),
         contentScale = ContentScale.Fit,
-        modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp).clip(RoundedCornerShape(12.dp)).clickable { Store.previewCard(key, card) },
+        modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp).clip(RoundedCornerShape(12.dp)).clickable { navigator.media(Store.cardOutput(key, card)) },
     )
     fun editCard(update: JSONObject.() -> Unit) = Store.edit {
         val next = cards(key)
@@ -652,7 +590,7 @@ private fun CardSheet(key: String, index: Int) {
         putCards(key, next)
     }
     TextField(value = card.optString("name"), onValueChange = { value -> editCard { put("name", value).put("label", value) } }, label = "名称", singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
-    if (key != "images") TextButton(text = "播放", onClick = { Store.previewCard(key, card) })
+    if (key != "images") TextButton(text = "播放", onClick = { navigator.media(Store.cardOutput(key, card)) })
     SwitchPreference(
         checked = !card.optBoolean("skip"),
         onCheckedChange = { on ->

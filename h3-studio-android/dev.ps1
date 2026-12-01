@@ -1,7 +1,12 @@
-﻿param([Parameter(Position = 0)][string]$Command = 'run', [Parameter(Position = 1)][string]$Arg = '')
+﻿param(
+    [Parameter(Position = 0)][string]$Command = 'run',
+    [Parameter(Position = 1)][string]$Arg = '',
+    [Parameter(Position = 2, ValueFromRemainingArguments = $true)][string[]]$ExtraArgs = @()
+)
 
 $ErrorActionPreference = 'Stop'
-$env:JAVA_HOME = 'D:\ctrl\Android\jdk-17'
+$env:JAVA_HOME = 'D:\ctrl\Android\jdk-21'
+$env:GRADLE_OPTS = "$env:GRADLE_OPTS `"-Dorg.gradle.java.home=$env:JAVA_HOME`""
 $env:ANDROID_HOME = 'D:\ctrl\Android\Sdk'
 $adb = 'D:\ctrl\Android\Sdk\platform-tools\adb.exe'
 $pkg = 'com.h3.studio'
@@ -30,13 +35,14 @@ function Device {
 }
 
 switch ($Command) {
-    'pair'    { & $adb pair $Arg $args[0] }
+    'pair'    { & $adb pair $Arg $ExtraArgs[0] }
     'connect' { & $adb connect $Arg; & $adb devices }
     'build'   { Build }
+    'start'   { Device; & $adb shell am start -n "$pkg/.MainActivity" | Out-Null }
     'preview' {
         Push-Location (Join-Path $root 'app')
         $previewArgs = @('preview', 'render', '--output', (Join-Path $out 'preview'))
-        foreach ($name in @('CreatePreview', 'ResultsPreview', 'SettingsPreview', 'MotionPreview', 'VideoPreview', 'DarkPreview', 'MaterialSourcePreview', 'LargeTextPreview', 'LandscapePreview')) {
+        foreach ($name in @('CreatePreview', 'ResultsPreview', 'SettingsPreview', 'MotionPreview', 'VideoPreview', 'DarkPreview', 'MaterialSourcePreview', 'LargeTextPreview', 'LandscapePreview', 'ConnectionPreview', 'PreferencesPreview', 'AdvancedPreview', 'DarkSettingsPreview', 'LicensesPreview', 'DarkLicensesPreview')) {
             $previewArgs += @('--fqn', "com.h3.studio.PreviewsKt.$name")
         }
         try { & android @previewArgs } finally { Pop-Location }
@@ -67,10 +73,24 @@ switch ($Command) {
         cmd /c "`"$adb`" exec-out screencap -p > `"$file`""
         $file
     }
-    'tap'  { Device; & $adb shell input tap $Arg $args[0] }
-    'swipe' { Device; & $adb shell input swipe $Arg $args[0] $args[1] $args[2] 300 }
+    'tap'  { Device; & $adb shell input tap $Arg $ExtraArgs[0] }
+    'swipe' { Device; & $adb shell input swipe $Arg $ExtraArgs[0] $ExtraArgs[1] $ExtraArgs[2] 300 }
     'back' { Device; & $adb shell input keyevent 4 }
-    'mirror' { Device; Start-Process scrcpy -ArgumentList '--stay-awake', '--window-title', 'H3 手机'; }
+    'mirror' {
+        Device
+        $env:ADB = $adb
+        $mirrorArgs = @('--stay-awake', '--window-title="H3 手机"')
+        if ($Arg -eq 'usb') { $mirrorArgs += '--select-usb' }
+        $process = Start-Process scrcpy -ArgumentList $mirrorArgs -WindowStyle Normal -PassThru `
+            -RedirectStandardOutput (Join-Path $out 'mirror.log') `
+            -RedirectStandardError (Join-Path $out 'mirror-error.log')
+        Start-Sleep -Seconds 3
+        if ($process.HasExited) {
+            Get-Content (Join-Path $out 'mirror-error.log')
+            throw '投屏启动失败，详情见 debug\mirror-error.log'
+        }
+        Write-Output "投屏进程：$($process.Id)"
+    }
     'net' {
         Device
         & $adb shell "ping -c 2 -W 2 $($Arg.Split(':')[0]); toybox nc -z -w 3 $($Arg.Split(':')[0]) $($Arg.Split(':')[1]) && echo PORT_OPEN || echo PORT_CLOSED"

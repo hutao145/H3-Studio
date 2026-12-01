@@ -11,8 +11,8 @@ android {
         applicationId = "com.h3.studio"
         minSdk = 33
         targetSdk = 37
-        versionCode = 6
-        versionName = "0.11"
+        versionCode = 9
+        versionName = "0.14"
     }
 
     buildTypes {
@@ -22,8 +22,8 @@ android {
         }
     }
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
     }
     buildFeatures {
         compose = true
@@ -42,10 +42,13 @@ dependencies {
     implementation("top.yukonga.miuix.kmp:miuix-icons-symbol-android:$miuix")
     implementation("top.yukonga.miuix.kmp:miuix-glass-android:$miuix")
     implementation("top.yukonga.miuix.kmp:miuix-blur-android:$miuix")
+    implementation("top.yukonga.miuix.kmp:miuix-nav-android:$miuix")
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("androidx.media3:media3-exoplayer:1.8.0")
+    implementation("androidx.media3:media3-ui:1.8.0")
     implementation("androidx.compose.ui:ui-tooling-preview:1.10.0")
     debugImplementation("androidx.compose.ui:ui-tooling:1.10.0")
 }

@@ -60,7 +60,11 @@ data class Output(
     val revision: String = "",
     val sourceUrl: String = "",
     val audio: Boolean = false,
+    val displayName: String = "",
 )
+
+val Output.resultKey: String
+    get() = JSONArray(listOf(id, type, subfolder, filename, if (error != null) "error" else "media")).toString()
 
 val MODES = listOf("image", "video", "motion")
 val MODE_NAMES = listOf("图片", "视频", "动作迁移")
@@ -99,6 +103,20 @@ object Store {
     var connectionStatus by mutableStateOf("未连接")
     var connectionError by mutableStateOf<String?>(null)
     var httpStatus by mutableStateOf("未检测")
+    var checkingServer by mutableStateOf(false)
+        private set
+    var syncError by mutableStateOf<String?>(null)
+        private set
+    var serverInfo by mutableStateOf<JSONObject?>(null)
+        private set
+    var resultDensity by mutableStateOf(0)
+        private set
+    var cropThumbnails by mutableStateOf(false)
+        private set
+    var glassEnabled by mutableStateOf(true)
+        private set
+    var keepAwake by mutableStateOf(false)
+        private set
     var submissionError by mutableStateOf<String?>(null)
     var refreshing by mutableStateOf(false)
     var runningId by mutableStateOf<String?>(null)
@@ -106,6 +124,9 @@ object Store {
     var pending by mutableStateOf<List<String>>(emptyList())
     var progress by mutableStateOf<Float?>(null)
     var outputs by mutableStateOf<List<Pair<String, Output>>>(emptyList())
+    var hiddenOutputKeys by mutableStateOf<Set<String>>(emptySet())
+        private set
+    var selectedOutput by mutableStateOf<Output?>(null)
     var clips by mutableStateOf<List<JSONObject>>(emptyList())
     var busy by mutableStateOf(false)
     var uploading by mutableStateOf(false)
@@ -115,7 +136,6 @@ object Store {
     var message by mutableStateOf<String?>(null)
     var onboarded by mutableStateOf(false)
     var crash by mutableStateOf<String?>(null)
-    var previewOutput by mutableStateOf<Output?>(null)
     var lastFolder: String
         get() = prefs.getString("folder", "")!!
         set(value) = prefs.edit().putString("folder", value).apply()
@@ -131,6 +151,42 @@ object Store {
         for (scope in listOf("image", "audio", "uploads", "segments")) {
             libraryProjects[scope] = prefs.getString("library-$server-$scope", "").orEmpty()
         }
+    }
+
+    private fun loadHiddenOutputs() {
+        hiddenOutputKeys = prefs.getStringSet("hidden-outputs-$server", emptySet())!!.toSet()
+    }
+
+    fun updateResultDensity(value: Int) {
+        resultDensity = value
+        prefs.edit().putInt("result-density", value).apply()
+    }
+
+    fun updateCropThumbnails(value: Boolean) {
+        cropThumbnails = value
+        prefs.edit().putBoolean("crop-thumbnails", value).apply()
+    }
+
+    fun updateGlassEnabled(value: Boolean) {
+        glassEnabled = value
+        prefs.edit().putBoolean("glass-enabled", value).apply()
+    }
+
+    fun updateKeepAwake(value: Boolean) {
+        keepAwake = value
+        prefs.edit().putBoolean("keep-awake", value).apply()
+    }
+
+    fun hideOutput(output: Output) {
+        hiddenOutputKeys = hiddenOutputKeys + output.resultKey
+        prefs.edit().putStringSet("hidden-outputs-$server", hiddenOutputKeys).apply()
+        message = "已移除，可在「已移除」中恢复"
+    }
+
+    fun restoreOutput(output: Output) {
+        hiddenOutputKeys = hiddenOutputKeys - output.resultKey
+        prefs.edit().putStringSet("hidden-outputs-$server", hiddenOutputKeys).apply()
+        message = "已恢复到作品页"
     }
 
     fun lastFolder(kind: String) = prefs.getString("folder-$kind", if (kind == "image") lastFolder else "").orEmpty()
@@ -153,9 +209,14 @@ object Store {
     private fun load(app: Context) {
         context = app
         prefs = app.getSharedPreferences("h3", Context.MODE_PRIVATE)
+        resultDensity = prefs.getInt("result-density", 0)
+        cropThumbnails = prefs.getBoolean("crop-thumbnails", false)
+        glassEnabled = prefs.getBoolean("glass-enabled", true)
+        keepAwake = prefs.getBoolean("keep-awake", false)
         templates = JSONObject(app.assets.open("workflows.json").bufferedReader().readText())
         server = Api.normalizeAddress(prefs.getString("server", "http://10.168.191.11:8188")!!)
         loadLibrarySelection()
+        loadHiddenOutputs()
         onboarded = prefs.getBoolean("onboarded", false)
         mode = prefs.getString("mode", "image")!!
         for (m in MODES) {
@@ -227,6 +288,8 @@ object Store {
         }
         server = address
         loadLibrarySelection()
+        loadHiddenOutputs()
+        selectedOutput = null
         prefs.edit().putString("server", server).apply()
         outputs = emptyList()
         clips = emptyList()
@@ -236,6 +299,8 @@ object Store {
         progress = null
         suspendConnection()
         httpStatus = "未检测"
+        serverInfo = null
+        syncError = null
         connectionError = null
         requestConnection()
         return true
@@ -268,7 +333,7 @@ object Store {
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
-                        connectionError = error.message
+                        syncError = error.message
                     }
                 }
                 delay(5000)
@@ -280,6 +345,7 @@ object Store {
         pollingJob?.cancel()
         reconnectJob?.cancel()
         connectionCheck?.cancel()
+        checkingServer = false
         connectionGeneration++
         socket?.cancel()
         socket = null
@@ -297,15 +363,22 @@ object Store {
         connectionCheck?.cancel()
         val address = server
         connectionCheck = scope.launch {
+            checkingServer = true
             httpStatus = "正在检测"
+            serverInfo = null
             try {
                 val stats = api.get("/system_stats")
                 require(stats.has("system")) { "此地址没有返回 ComfyUI 服务信息" }
-                if (address == server) httpStatus = "ComfyUI 接口可访问"
+                if (address == server) {
+                    httpStatus = "ComfyUI 接口可访问"
+                    serverInfo = stats
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                if (address == server) httpStatus = error.message ?: "接口连接失败"
+                if (address == server && isActive) httpStatus = error.message ?: "接口连接失败"
+            } finally {
+                if (address == server && isActive) checkingServer = false
             }
         }
     }
@@ -328,6 +401,7 @@ object Store {
                     connected = true
                     connectionStatus = "已连接"
                     connectionError = null
+                    if (serverInfo == null && !checkingServer) checkServer()
                     Store.launch { refreshResults(); if (mode != "image") loadClips() }
                 }
             }
@@ -442,7 +516,10 @@ object Store {
                 items += kind to Output(id = id, error = reason ?: "生成失败")
             }
         }
-        if (current == server) outputs = items
+        if (current == server) {
+            outputs = items
+            syncError = null
+        }
     }
 
     suspend fun loadClips() {
@@ -614,22 +691,25 @@ object Store {
     fun mediaUrl(output: Output) = output.sourceUrl.takeIf { it.isNotBlank() }?.let { api.absolute(it) }
         ?: api.view(output.filename, output.subfolder, output.type)
 
-    fun previewCard(key: String, card: JSONObject) {
-        previewOutput = Output(
+    fun cardOutput(key: String, card: JSONObject) = Output(
             id = card.optString("id"), filename = card.optString("filename"), subfolder = card.optString("subfolder"),
             type = card.optString("type", "input"), video = key == "videos", audio = key == "audios",
             sourceUrl = if (key == "videos") card.optJSONObject("view")?.optString("video_url").orEmpty() else "",
+            displayName = card.optString("name"),
         )
-    }
 
     fun save(output: Output) {
         val manager = context.getSystemService(DownloadManager::class.java)
-        val request = DownloadManager.Request(Uri.parse(api.view(output.filename, output.subfolder, output.type)))
-            .setTitle(output.filename)
+        val url = mediaUrl(output)
+        val name = output.filename.substringAfterLast('/').ifBlank {
+            Uri.parse(url).lastPathSegment?.takeIf { it.contains('.') } ?: "H3-${System.currentTimeMillis()}.${if (output.audio) "m4a" else "mp4"}"
+        }
+        val request = DownloadManager.Request(Uri.parse(url))
+            .setTitle(output.displayName.ifBlank { name })
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
             .setDestinationInExternalPublicDir(
-                if (output.video) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES,
-                "H3/" + output.filename,
+                when { output.audio -> Environment.DIRECTORY_MUSIC; output.video -> Environment.DIRECTORY_MOVIES; else -> Environment.DIRECTORY_PICTURES },
+                "H3/$name",
             )
         try {
             manager.enqueue(request)

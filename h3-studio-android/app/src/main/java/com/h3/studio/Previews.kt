@@ -16,10 +16,10 @@ import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.ThemeController
 
 @Composable
-private fun PreviewApp(tab: Int, mode: String = "image") {
+private fun PreviewApp(tab: Int, mode: String = "image", page: AppPage = AppPage.Main) {
     Store.preview(LocalContext.current, tab, mode)
     val controller = remember { ThemeController(ColorSchemeMode.System) }
-    MiuixTheme(controller = controller) { Scaffold { Box(Modifier.fillMaxSize()) { App() } } }
+    MiuixTheme(controller = controller) { Scaffold { Box(Modifier.fillMaxSize()) { App(page) } } }
 }
 
 @Preview(name = "创作", widthDp = 393, heightDp = 852, showBackground = true)
@@ -36,7 +36,31 @@ fun SettingsPreview() = PreviewApp(2)
 
 @Preview(name = "关于", widthDp = 393, heightDp = 852, showBackground = true)
 @Composable
-fun AboutPreview() = PreviewApp(3)
+fun AboutPreview() = PreviewApp(2, page = AppPage.About)
+
+@Preview(name = "开源许可", widthDp = 393, heightDp = 852, showBackground = true)
+@Composable
+fun LicensesPreview() = PreviewApp(2, page = AppPage.Licenses)
+
+@Preview(name = "深色开源许可", widthDp = 393, heightDp = 852, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES, showBackground = true)
+@Composable
+fun DarkLicensesPreview() = PreviewApp(2, page = AppPage.Licenses)
+
+@Preview(name = "连接电脑", widthDp = 393, heightDp = 852, showBackground = true)
+@Composable
+fun ConnectionPreview() = PreviewApp(2, page = AppPage.Connection)
+
+@Preview(name = "界面与使用", widthDp = 393, heightDp = 852, showBackground = true)
+@Composable
+fun PreferencesPreview() = PreviewApp(2, page = AppPage.Preferences)
+
+@Preview(name = "高级设置", widthDp = 393, heightDp = 852, showBackground = true)
+@Composable
+fun AdvancedPreview() = PreviewApp(0, "video", AppPage.Advanced)
+
+@Preview(name = "深色设置", widthDp = 393, heightDp = 852, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES, showBackground = true)
+@Composable
+fun DarkSettingsPreview() = PreviewApp(2)
 
 @Preview(name = "动作迁移", widthDp = 393, heightDp = 852, showBackground = true)
 @Composable

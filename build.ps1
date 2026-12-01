@@ -8,7 +8,7 @@ param(
 
 $ErrorActionPreference = 'Continue'
 
-$jdk     = 'D:\ctrl\Android\jdk-17'
+$jdk     = 'D:\ctrl\Android\jdk-21'
 $sdk     = 'D:\ctrl\Android\Sdk'
 $project = Join-Path $PSScriptRoot 'h3-studio-android'
 

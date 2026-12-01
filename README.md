@@ -1,6 +1,6 @@
 # H3 创作工作区
 
-Miuix 风格的 ComfyUI Android 客户端，当前版本 `0.11`。
+Miuix 风格的 ComfyUI Android 客户端，当前版本 `0.13`。
 
 - `h3-studio-android/`：App 源码、内置工作流、Gradle Wrapper 和开发说明。
 - `build.ps1`：本机构建入口，调用 Android 项目的 `dev.ps1 build`。
@@ -31,7 +31,7 @@ APK、调试截图、构建日志、Gradle/Kotlin 缓存、本机 SDK 配置、�
 
 此仓库只管理 Android 工作区。`E:\AI\ai projects\comfyui codex` 中的网页和独立服务端插件，以及 ComfyUI 安装目录、模型和素材库，都不在本仓库中；恢复 App 提交不会恢复这些外部内容。
 
-换电脑后需重新配置 Android SDK/JDK。当前开发脚本和 `gradle.properties` 使用本机 `D:\ctrl\Android` 路径，`local.properties` 不跟踪；签名密钥也需要另行安全备份，才能保持同签名覆盖安装。
+换电脑后需重新配置 Android SDK/JDK 21。当前开发脚本使用 `D:\ctrl\Android\jdk-21`，`gradle.properties` 使用本机 `D:\ctrl\Android` SDK 路径，`local.properties` 不跟踪；签名密钥也需要另行安全备份，才能保持同签名覆盖安装。
 
 ## 开源参考
 
@@ -44,3 +44,4 @@ APK、调试截图、构建日志、Gradle/Kotlin 缓存、本机 SDK 配置、�
 | `references/InstallerX-Revived` | https://github.com/wxxsfxyzm/InstallerX-Revived.git | `caccb787c1a4189da3f917eb990fb949305e3899` |
 | `references/HyperCeiler` | https://github.com/ReChronoRain/HyperCeiler.git | `b7db6fdb5350edde49353e28c8cf6049034e3cc1` |
 | `references/AndroidLiquidGlass` | https://github.com/Kyant0/AndroidLiquidGlass.git | `eb4a0ea2e17542ea28c2e71088f7dd9acf77aad5` |
+| `references/XMillet` | https://github.com/univers629/XMillet | 后续用户提供的源码快照，无 `.git`；参考分组设置与二级导航 |

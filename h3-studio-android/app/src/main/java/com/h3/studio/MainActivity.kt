@@ -5,19 +5,14 @@ import android.os.Build
 import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,17 +34,19 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -65,7 +62,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.Text
@@ -85,6 +81,10 @@ import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
+import top.yukonga.miuix.kmp.nav.core.NavDisplay
+import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
+import top.yukonga.miuix.kmp.nav.core.rememberNavSystemCornerRadius
+import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import top.yukonga.miuix.kmp.utils.springAnimateToPage
@@ -129,7 +129,7 @@ class MainActivity : ComponentActivity() {
 private val TABS = listOf("创作", "作品", "设置")
 
 @Composable
-fun App() {
+fun App(initialPage: AppPage = AppPage.Main) {
     val snackbar = remember { SnackbarHostState() }
     val message = Store.message
     LaunchedEffect(message) {
@@ -138,31 +138,40 @@ fun App() {
             Store.message = null
         }
     }
-    BackHandler(Store.tab >= 3) { Store.tab = if (Store.tab == 4) 3 else 2 }
-    val pages = rememberSaveableStateHolder()
+    val navigator = rememberAppNavigator(initialPage)
+    val view = LocalView.current
+    val keepAwake = Store.keepAwake && (Store.running > 0 || Store.busy || Store.uploading)
+    DisposableEffect(view, keepAwake) {
+        view.keepScreenOn = keepAwake
+        onDispose { view.keepScreenOn = false }
+    }
+    CompositionLocalProvider(LocalNavigator provides navigator) {
     Scaffold(snackbarHost = { SnackbarHost(snackbar, modifier = Modifier.padding(bottom = 150.dp)) }) {
-        AnimatedContent(
-            targetState = if (Store.tab < 3) 0 else Store.tab,
+        NavDisplay(
+            backStack = navigator.stack,
             modifier = Modifier.fillMaxSize(),
-            transitionSpec = {
-                val direction = if (targetState > initialState) 1 else -1
-                (slideInHorizontally(tween(UiTransitionMillis, easing = UiEasing)) { direction * it / 5 } + fadeIn(tween(UiFadeMillis)))
-                    .togetherWith(slideOutHorizontally(tween(UiTransitionMillis, easing = UiEasing)) { -direction * it / 8 } + fadeOut(tween(UiFadeMillis)))
-                    .using(null)
-            },
-            label = "subpage",
-        ) { screen ->
-            pages.SaveableStateProvider(screen) {
+            onBack = { navigator.back() },
+            effects = NavDisplayEffects(cornerClipRadius = rememberNavSystemCornerRadius()),
+        ) {
+            entry<AppPage> { screen ->
                 when (screen) {
-                    3 -> AboutScreen()
-                    4 -> LicensesScreen()
-                    else -> MainTabs()
+                    AppPage.Main -> MainTabs()
+                    AppPage.About -> AboutScreen()
+                    AppPage.Licenses -> SecondaryPage(screen.title) { licensesPage() }
+                    AppPage.Connection -> ConnectionScreen()
+                    AppPage.Preferences -> PreferencesScreen()
+                    AppPage.Help -> SecondaryPage(screen.title) { helpPage() }
+                    AppPage.Advanced -> AdvancedScreen()
+                    AppPage.Loras -> LoraScreen()
+                    AppPage.Prompt -> PromptScreen()
                 }
             }
+            entry<LicensePage> { page -> LicenseScreen(page.name) }
+            entry<MediaPage>(swipeDismiss = NavSwipeDirection.None) { page -> MediaScreen(page.output, page.url) }
         }
         Sheets()
         CrashReport()
-        MediaPreview()
+    }
     }
 }
 
@@ -229,14 +238,16 @@ private fun MainTabs() {
                             )
                         },
                     )
-                    LazyColumn(
+                    if (index == 1) {
+                        ResultsPage(Modifier.weight(1f).nestedScroll(behavior.nestedScrollConnection))
+                    } else LazyColumn(
                         state = state,
                         modifier = Modifier.weight(1f).fillMaxWidth().scrollEndHaptic().overScrollVertical()
                             .nestedScroll(behavior.nestedScrollConnection),
                         contentPadding = PaddingValues(bottom = 16.dp),
                         overscrollEffect = null,
                     ) {
-                        if (index == 1) resultsPage() else settingsPage()
+                        settingsPage()
                     }
                 }
             }
@@ -253,6 +264,7 @@ private fun MainTabs() {
                 onSelected = { Store.tab = it },
                 backdrop = page,
                 tabsCount = TABS.size,
+                isBlurEnabled = Store.glassEnabled,
             ) { activate ->
                 TABS.forEachIndexed { index, label ->
                     FloatingBottomBarItem(
@@ -272,6 +284,7 @@ private fun MainTabs() {
 
 @Composable
 private fun AboutScreen() {
+    val navigator = LocalNavigator.current
     val state = rememberLazyListState()
     var hero by remember { mutableIntStateOf(1) }
     val progress by remember { derivedStateOf { state.collapse(hero) } }
@@ -281,7 +294,7 @@ private fun AboutScreen() {
             HeroPage("H3 创作", "版本 ${BuildConfig.VERSION_NAME}", state, { hero = it }, { progress }, 40) { aboutPage() }
         }
         CollapsedBar("关于", { progress }, page)
-        IconButton(onClick = { Store.tab = 2 }, modifier = Modifier.statusBarsPadding().padding(start = 12.dp, top = 6.dp)) {
+        IconButton(onClick = { navigator.back() }, modifier = Modifier.statusBarsPadding().padding(start = 12.dp, top = 6.dp)) {
             Icon(MiuixIcons.Symbol.Back.toImageVector(), contentDescription = "返回")
         }
     }
@@ -303,26 +316,5 @@ private fun CollapsedBar(title: String, progress: () -> Float, backdrop: LayerBa
         contentAlignment = Alignment.BottomCenter,
     ) {
         Text(title, fontSize = 18.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(bottom = 16.dp))
-    }
-}
-
-@Composable
-private fun LicensesScreen() {
-    val behavior = MiuixScrollBehavior()
-    Column(Modifier.fillMaxSize()) {
-        SmallTopAppBar(
-            title = "开源代码许可",
-            scrollBehavior = behavior,
-            navigationIcon = {
-                IconButton(onClick = { Store.tab = 3 }, modifier = Modifier.padding(start = 12.dp)) {
-                    Icon(MiuixIcons.Symbol.Back.toImageVector(), contentDescription = "返回")
-                }
-            },
-        )
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().scrollEndHaptic().overScrollVertical().nestedScroll(behavior.nestedScrollConnection),
-            contentPadding = PaddingValues(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 24.dp),
-            overscrollEffect = null,
-        ) { licensesPage() }
     }
 }
