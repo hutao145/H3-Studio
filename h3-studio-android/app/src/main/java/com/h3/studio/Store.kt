@@ -1,0 +1,678 @@
+package com.h3.studio
+
+import android.app.Application
+import android.app.DownloadManager
+import android.content.Context
+import android.content.SharedPreferences
+import android.net.Uri
+import android.os.Environment
+import android.provider.OpenableColumns
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import org.json.JSONArray
+import org.json.JSONObject
+import okio.BufferedSink
+import okio.source
+import kotlin.random.Random
+
+class H3Application : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        val crashFile = java.io.File(filesDir, "crash.txt")
+        val system = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            crashFile.writeText("H3 ${BuildConfig.VERSION_NAME} · Android ${android.os.Build.VERSION.RELEASE} · ${android.os.Build.MODEL}\n" + android.util.Log.getStackTraceString(error))
+            system?.uncaughtException(thread, error)
+        }
+        Store.crash = crashFile.takeIf { it.exists() }?.readText()
+        Store.init(this)
+    }
+}
+
+data class Output(
+    val id: String,
+    val filename: String = "",
+    val subfolder: String = "",
+    val type: String = "output",
+    val video: Boolean = false,
+    val stage: String = "",
+    val error: String? = null,
+    val thumbnail: String = "",
+    val project: String = "",
+    val clipId: String = "",
+    val revision: String = "",
+    val sourceUrl: String = "",
+    val audio: Boolean = false,
+)
+
+val MODES = listOf("image", "video", "motion")
+val MODE_NAMES = listOf("图片", "视频", "动作迁移")
+
+fun JSONObject.cards(key: String): List<JSONObject> {
+    val array = optJSONArray(key) ?: return emptyList()
+    return List(array.length()) { array.getJSONObject(it) }
+}
+
+fun JSONObject.putCards(key: String, cards: List<JSONObject>) {
+    put(key, JSONArray(cards))
+}
+
+fun JSONObject.copy() = JSONObject(toString())
+
+object Store {
+    private lateinit var context: Context
+    private lateinit var prefs: SharedPreferences
+    lateinit var templates: JSONObject
+    val api = Api { server }
+    private val scope = MainScope()
+    private val clientId = "app-" + System.currentTimeMillis().toString(36) + Random.nextInt(1 shl 30).toString(36)
+    private var socket: WebSocket? = null
+    private var connectionGeneration = 0
+    private var reconnectJob: Job? = null
+    private var pollingJob: Job? = null
+    private val resultsMutex = Mutex()
+    var requestConnection: () -> Unit = {}
+    private var connectionCheck: Job? = null
+
+    var server by mutableStateOf("")
+    var mode by mutableStateOf("image")
+    var tab by mutableStateOf(0)
+    val forms = mutableStateMapOf<String, JSONObject>()
+    var connected by mutableStateOf(false)
+    var connectionStatus by mutableStateOf("未连接")
+    var connectionError by mutableStateOf<String?>(null)
+    var httpStatus by mutableStateOf("未检测")
+    var submissionError by mutableStateOf<String?>(null)
+    var refreshing by mutableStateOf(false)
+    var runningId by mutableStateOf<String?>(null)
+    var running by mutableStateOf(0)
+    var pending by mutableStateOf<List<String>>(emptyList())
+    var progress by mutableStateOf<Float?>(null)
+    var outputs by mutableStateOf<List<Pair<String, Output>>>(emptyList())
+    var clips by mutableStateOf<List<JSONObject>>(emptyList())
+    var busy by mutableStateOf(false)
+    var uploading by mutableStateOf(false)
+    var libraryVersion by mutableStateOf(0)
+    val libraryProjects = mutableStateMapOf<String, String>()
+    var videoLibrarySource by mutableStateOf("segments")
+    var message by mutableStateOf<String?>(null)
+    var onboarded by mutableStateOf(false)
+    var crash by mutableStateOf<String?>(null)
+    var previewOutput by mutableStateOf<Output?>(null)
+    var lastFolder: String
+        get() = prefs.getString("folder", "")!!
+        set(value) = prefs.edit().putString("folder", value).apply()
+
+    fun libraryProject(scope: String) = libraryProjects[scope].orEmpty()
+
+    fun selectLibrary(scope: String, project: String) {
+        libraryProjects[scope] = project
+        prefs.edit().putString("library-$server-$scope", project).apply()
+    }
+
+    private fun loadLibrarySelection() {
+        for (scope in listOf("image", "audio", "uploads", "segments")) {
+            libraryProjects[scope] = prefs.getString("library-$server-$scope", "").orEmpty()
+        }
+    }
+
+    fun lastFolder(kind: String) = prefs.getString("folder-$kind", if (kind == "image") lastFolder else "").orEmpty()
+
+    fun saveFolder(kind: String, path: String) { prefs.edit().putString("folder-$kind", path).apply() }
+
+    fun preview(app: Context, page: Int, previewMode: String = "image") {
+        if (!::templates.isInitialized) load(app)
+        tab = page
+        mode = previewMode
+        onboarded = true
+        connected = true
+        connectionStatus = "已连接电脑"
+    }
+
+    fun init(app: Context) {
+        load(app)
+    }
+
+    private fun load(app: Context) {
+        context = app
+        prefs = app.getSharedPreferences("h3", Context.MODE_PRIVATE)
+        templates = JSONObject(app.assets.open("workflows.json").bufferedReader().readText())
+        server = Api.normalizeAddress(prefs.getString("server", "http://10.168.191.11:8188")!!)
+        loadLibrarySelection()
+        onboarded = prefs.getBoolean("onboarded", false)
+        mode = prefs.getString("mode", "image")!!
+        for (m in MODES) {
+            val form = defaults(m)
+            prefs.getString("form-$m", null)?.let { saved ->
+                val json = JSONObject(saved)
+                json.keys().forEach { form.put(it, json.get(it)) }
+            }
+            forms[m] = form
+        }
+    }
+
+    private fun defaults(mode: String): JSONObject {
+        val p = templates.getJSONObject(mode).getJSONObject("output")
+        fun inputs(id: String) = p.getJSONObject(id).getJSONObject("inputs")
+        if (mode == "image") return JSONObject()
+            .put("prompt", "").put("images", JSONArray()).put("audios", JSONArray()).put("videos", JSONArray())
+            .put("ratio", inputs("31").getString("aspect_ratio")).put("mp", 1.0).put("optimize", true)
+            .put("seed", inputs("61").get("seed")).put("random", true)
+            .put("refMP", inputs("30").get("target_megapixels"))
+            .put("loras", JSONArray())
+        val gen = inputs("21")
+        val picker = inputs("6108")
+        val motion = mode == "motion"
+        val refs = JSONObject(inputs("5994").getString("references"))
+        return refs.put("prompt", if (motion) inputs("27").getString("text") else "")
+            .put("secondReference", false).put("keepAudio", true)
+            .put("detailPrompt", if (motion) inputs("6153").getString("value") else "")
+            .put("images", JSONArray()).put("audios", JSONArray()).put("videos", JSONArray())
+            .put("ratio", gen.get("ratio")).put("orientation", gen.get("orientation")).put("mp", gen.get("megapixels"))
+            .put("seconds", gen.get("seconds")).put("upscale", gen.get("upscale"))
+            .put("follow", gen.get("follow_reference")).put("pad", gen.get("pad_reference"))
+            .put("customWidth", gen.get("custom_width")).put("customHeight", gen.get("custom_height"))
+            .put("project", if (motion) "H3_动作迁移_手机" else "我的视频")
+            .put("action", "new")
+            .put("selection", "latest").put("refine", "").put("revision", "")
+            .put("draft", picker.get("draft_only")).put("context", picker.get("context_length"))
+            .put("audioContext", picker.get("enable_audio_context")).put("audioFrames", picker.get("audio_context_length"))
+            .put("first", inputs("22").get("first_steps")).put("second", inputs("22").get("second_steps"))
+            .put("seed", -1).put("random", true).put("refMP", inputs("5994").get("target_megapixels"))
+            .put("loras", JSONArray())
+    }
+
+    fun form(mode: String = this.mode): JSONObject = forms.getValue(mode)
+
+    fun edit(mode: String = this.mode, block: JSONObject.() -> Unit) {
+        val next = form(mode).copy().apply(block)
+        forms[mode] = next
+        prefs.edit().putString("form-$mode", next.toString()).apply()
+    }
+
+    fun switchMode(next: String) {
+        mode = next
+        prefs.edit().putString("mode", next).apply()
+        clips = emptyList()
+        if (next != "image") launch { loadClips() }
+    }
+
+    fun finishOnboarding(value: String) {
+        if (!updateServer(value)) return
+        prefs.edit().putBoolean("onboarded", true).apply()
+        onboarded = true
+    }
+
+    fun updateServer(value: String): Boolean {
+        val address = try { Api.normalizeAddress(value) } catch (error: IllegalArgumentException) {
+            connectionError = error.message
+            return false
+        }
+        server = address
+        loadLibrarySelection()
+        prefs.edit().putString("server", server).apply()
+        outputs = emptyList()
+        clips = emptyList()
+        pending = emptyList()
+        running = 0
+        runningId = null
+        progress = null
+        suspendConnection()
+        httpStatus = "未检测"
+        connectionError = null
+        requestConnection()
+        return true
+    }
+
+    fun launch(block: suspend () -> Unit) = scope.launch { request(block) }
+
+    suspend fun request(block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            message = if (e is java.io.IOException) "连不上电脑，请检查地址和网络" else e.message ?: "出错了"
+        }
+    }
+
+    fun resume() {
+        if (!connected) {
+            connect()
+            checkServer()
+        }
+        pollingJob?.cancel()
+        pollingJob = scope.launch {
+            while (isActive) {
+                if (connected) {
+                    try {
+                        refreshResults()
+                        if (mode != "image") loadClips()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        connectionError = error.message
+                    }
+                }
+                delay(5000)
+            }
+        }
+    }
+
+    fun suspendConnection() {
+        pollingJob?.cancel()
+        reconnectJob?.cancel()
+        connectionCheck?.cancel()
+        connectionGeneration++
+        socket?.cancel()
+        socket = null
+        connected = false
+        connectionStatus = "未连接"
+    }
+
+    fun networkPermissionDenied() {
+        suspendConnection()
+        connectionStatus = "需要局域网权限"
+        connectionError = "请在系统应用权限中允许 H3 创作访问附近设备／本地网络，然后重新连接。"
+    }
+
+    fun checkServer() {
+        connectionCheck?.cancel()
+        val address = server
+        connectionCheck = scope.launch {
+            httpStatus = "正在检测"
+            try {
+                val stats = api.get("/system_stats")
+                require(stats.has("system")) { "此地址没有返回 ComfyUI 服务信息" }
+                if (address == server) httpStatus = "ComfyUI 接口可访问"
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (address == server) httpStatus = error.message ?: "接口连接失败"
+            }
+        }
+    }
+
+    fun clearCrash() {
+        crash = null
+        java.io.File(context.filesDir, "crash.txt").delete()
+    }
+
+    private fun connect(reconnecting: Boolean = false) {
+        val generation = ++connectionGeneration
+        reconnectJob?.cancel()
+        socket?.cancel()
+        connected = false
+        connectionStatus = if (reconnecting) "正在重连" else "正在连接"
+        socket = api.socket(clientId, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                scope.launch {
+                    if (generation != connectionGeneration) return@launch
+                    connected = true
+                    connectionStatus = "已连接"
+                    connectionError = null
+                    Store.launch { refreshResults(); if (mode != "image") loadClips() }
+                }
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                val json = JSONObject(text)
+                val data = json.optJSONObject("data")
+                scope.launch {
+                    if (generation != connectionGeneration) return@launch
+                    when (json.optString("type")) {
+                        "progress" -> progress = data!!.getDouble("value").toFloat() / data.getDouble("max").toFloat()
+                        "execution_start" -> { progress = null; Store.launch { refreshResults() } }
+                        "status", "execution_success", "execution_error", "execution_interrupted" -> Store.launch { refreshResults() }
+                        "executing" -> if (data?.isNull("node") == true) {
+                            progress = null
+                            Store.launch { refreshResults() }
+                            if (mode != "image") Store.launch { loadClips() }
+                        }
+                    }
+                }
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = retry(
+                if (response != null) "实时连接失败：HTTP ${response.code} · ${t.message}" else "实时连接失败：${t.message}",
+            )
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(code, reason) }
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = retry(reason)
+
+            fun retry(reason: String?) {
+                scope.launch {
+                    if (generation != connectionGeneration) return@launch
+                    connected = false
+                    connectionStatus = "正在重连"
+                    connectionError = reason
+                    reconnectJob?.cancel()
+                    reconnectJob = scope.launch {
+                        delay(3000)
+                        if (generation == connectionGeneration) connect(reconnecting = true)
+                    }
+                }
+            }
+        })
+    }
+
+    suspend fun refreshResults() = resultsMutex.withLock {
+        val current = server
+        val queue = api.get("/queue")
+        val history = api.get("/history", "max_items" to 40)
+        if (current != server) return@withLock
+        val executing = queue.getJSONArray("queue_running")
+        running = executing.length()
+        val nextId = executing.optJSONArray(0)?.optString(1)
+        if (runningId != nextId) progress = null
+        runningId = nextId
+        val waiting = queue.getJSONArray("queue_pending")
+        pending = List(waiting.length()) { waiting.getJSONArray(it).getString(1) }
+        val items = mutableListOf<Pair<String, Output>>()
+        val projects = mutableMapOf<String, List<JSONObject>>()
+        for (id in history.keys().asSequence().toList().reversed()) {
+            val job = history.getJSONObject(id)
+            val promptInfo = job.optJSONArray("prompt")
+            val graph = promptInfo?.optJSONObject(2) ?: JSONObject()
+            val types = graph.keys().asSequence().map { graph.getJSONObject(it).optString("class_type") }.toSet()
+            val kind = promptInfo?.optJSONObject(3)?.optJSONObject("h3_phone")?.optString("mode")?.takeIf { it.isNotEmpty() }
+                ?: when {
+                    "PH3ImageConditioning" in types -> "image"
+                    graph.has("6152") && graph.has("6201") -> "motion"
+                    "AmiaomiaoH3_MiniMaxClipStagePicker" in types -> "video"
+                    else -> null
+            } ?: continue
+            if (kind !in MODES) continue
+            val outputsJson = job.optJSONObject("outputs") ?: JSONObject()
+            val seen = mutableSetOf<String>()
+            for (record in outputsJson.optJSONObject("50")?.cards("h3_clip_v2").orEmpty()) {
+                val project = record.getString("project")
+                val saved = projects[project] ?: api.get("/amiaomiao_h3/clip_bin/list", "project" to project, "asset_kind" to "stage_dual")
+                    .cards("clips").also { projects[project] = it }
+                val clip = saved.firstOrNull { it.optString("clip_id") == record.optString("clip_id") } ?: continue
+                if (!clip.optBoolean("has_video")) continue
+                val filename = clip.optString("video_file")
+                if (filename.isBlank()) continue
+                items += kind to clipOutput(clip, id)
+            }
+            for (node in if (kind == "image") listOf("76") else listOf("46", "45")) {
+                val out = outputsJson.optJSONObject(node) ?: continue
+                for (key in listOf("images", "gifs", "videos")) {
+                    val list = out.optJSONArray(key) ?: continue
+                    for (i in 0 until list.length()) {
+                        val entry = list.getJSONObject(i)
+                        val name = entry.optString("filename")
+                        if (kind != "image" && items.any { it.second.id == id && it.second.clipId.isNotEmpty() }) continue
+                        if (name.isEmpty() || !seen.add(entry.optString("subfolder") + "/" + name)) continue
+                        items += kind to Output(
+                            id = id,
+                            filename = name,
+                            subfolder = entry.optString("subfolder"),
+                            type = entry.optString("type", "output"),
+                            video = Regex("\\.(mp4|webm|mov)$", RegexOption.IGNORE_CASE).containsMatchIn(name),
+                            stage = if (kind == "image") "图片" else if (node == "45") "预览草稿" else "成片",
+                        )
+                    }
+                }
+            }
+            val status = job.optJSONObject("status")
+            if (status?.optString("status_str") == "error") {
+                val messages = status.optJSONArray("messages") ?: JSONArray()
+                val reason = (0 until messages.length()).map { messages.getJSONArray(it) }
+                    .firstOrNull { it.optString(0) in listOf("execution_error", "execution_interrupted") }?.let { event ->
+                        if (event.optString(0) == "execution_interrupted") "生成已停止"
+                        else event.optJSONObject(1)?.optString("exception_message")
+                    }
+                items += kind to Output(id = id, error = reason ?: "生成失败")
+            }
+        }
+        if (current == server) outputs = items
+    }
+
+    suspend fun loadClips() {
+        val target = mode
+        val current = server
+        val project = form().optString("project")
+        val data = api.get("/amiaomiao_h3/clip_bin/list", "project" to project, "asset_kind" to "stage_dual")
+        if (current == server && mode == target && form(target).optString("project") == project) clips = data.cards("clips")
+    }
+
+    fun refresh() = launch {
+        refreshing = true
+        try { refreshResults(); if (mode != "image") loadClips() } finally { refreshing = false }
+    }
+
+    fun clipOutput(clip: JSONObject, id: String = clip.getString("clip_id")) = Output(
+        id = id, filename = clip.optString("video_file"), subfolder = clip.optString("subfolder"), video = true,
+        stage = if (clip.optString("clip_stage") == "draft") "预览草稿" else "成片",
+        thumbnail = clip.optString("thumbnail_url"), project = clip.optString("project_name"),
+        clipId = clip.optString("clip_id"), revision = clip.optString("stage_revision"),
+    )
+
+    fun useClip(clip: JSONObject, refine: Boolean) {
+        edit {
+            put("action", if (refine) "refine" else "continue")
+            put("selection", clip.getString("clip_id"))
+            put("refine", if (refine) clip.getString("clip_id") else "")
+            put("revision", if (refine) clip.getString("stage_revision") else "")
+        }
+        tab = 0
+        Ui.close()
+    }
+
+    fun stop() = launch {
+        val id = runningId ?: return@launch
+        api.post("/interrupt", JSONObject().put("prompt_id", id))
+        message = "已请求停止"
+        refreshResults()
+    }
+
+    fun cancel(id: String) = launch {
+        api.post("/queue", JSONObject().put("delete", JSONArray().put(id)))
+        refreshResults()
+    }
+
+    private fun fileOf(uri: Uri): Pair<String, RequestBody> {
+        val resolver = context.contentResolver
+        val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0) else null
+        } ?: "phone-${System.currentTimeMillis()}"
+        val mime = resolver.getType(uri) ?: "application/octet-stream"
+        val body = object : RequestBody() {
+            override fun contentType() = mime.toMediaType()
+            override fun isOneShot() = true
+            override fun writeTo(sink: BufferedSink) {
+                resolver.openInputStream(uri)!!.use { input -> input.source().use { sink.writeAll(it) } }
+            }
+        }
+        return name to body
+    }
+
+    fun uploadFiles(uris: List<Uri>, kind: String, target: String, project: String) {
+        if (uris.isEmpty()) return
+        if (project.isBlank()) { message = "请先选择或新建素材库"; return }
+        uploading = true
+        launch {
+            try {
+                for (uri in uris) {
+                    val (name, body) = withContext(Dispatchers.IO) { fileOf(uri) }
+                    if (kind == "video") {
+                        val record = api.upload("/amiaomiao_h3/lvm/uploads/import", mapOf("project" to project), "file", name, body)
+                        val videos = api.get("/amiaomiao_h3/lvm/uploads", "project" to project).cards("videos")
+                        val video = videos.first { it.getString("storage_name") == record.getString("storage_name") }
+                        addVideo(target, videoCard(video, project, "uploads"))
+                        videoLibrarySource = "uploads"
+                        libraryVersion++
+                    } else {
+                        val result = api.upload("/upload/image", mapOf("type" to "input", "subfolder" to "amiaomiao-h3-refs/$kind/$project"), "image", name, body)
+                        val card = JSONObject().put("filename", result.getString("name")).put("subfolder", result.optString("subfolder"))
+                            .put("type", result.optString("type", "input")).put("name", name).put("label", name)
+                        addReferences(target, kind, listOf(card))
+                        appendLibrary(kind, project, listOf(card))
+                    }
+                }
+                message = "已存入「$project」并添加到本次创作"
+            } finally {
+                uploading = false
+            }
+        }
+    }
+
+    private val libraryMutex = Mutex()
+
+    suspend fun appendLibrary(kind: String, project: String, entries: List<JSONObject>) = libraryMutex.withLock {
+        val saved = api.get("/amiaomiao_h3/lvm/ref_presets", "kind" to kind, "project" to project, "strict" to 1)
+        fun identity(card: JSONObject) = listOf(card.optString("type", "input"), card.optString("subfolder"), card.optString("filename"))
+        val existing = saved.cards("references")
+        val known = existing.map { identity(it) }.toSet()
+        val added = entries.filter { identity(it) !in known }.distinctBy { identity(it) }.map { it.copy().put("skip", true) }
+        if (added.isNotEmpty()) api.post("/amiaomiao_h3/lvm/ref_presets", JSONObject()
+            .put("kind", kind).put("project", project).put("entries", JSONArray(existing + added))
+            .put("expected_revision", saved.opt("revision") ?: JSONObject.NULL))
+        libraryVersion++
+    }
+
+    fun addReferences(target: String, kind: String, entries: List<JSONObject>) {
+        if (kind == "image") addImages(target, entries) else entries.forEach { addAudio(target, it) }
+    }
+
+    suspend fun importComputer(kind: String, paths: List<String>, project: String, target: String) {
+        for (path in paths) {
+            val result = api.post("/h3-phone/files/import", JSONObject().put("paths", JSONArray().put(path)).put("kind", kind).put("project", project))
+            if (kind == "video") {
+                result.cards("videos").forEach { addVideo(target, videoCard(it, project, "uploads")) }
+                videoLibrarySource = "uploads"
+                libraryVersion++
+            } else {
+                val entries = result.cards(if (kind == "image") "images" else "audios")
+                addReferences(target, kind, entries)
+                appendLibrary(kind, project, entries)
+            }
+        }
+    }
+
+    fun addImages(target: String, images: List<JSONObject>) = edit(target) {
+        putCards("images", cards("images") + images.mapIndexed { i, image ->
+            image.copy().put("id", "image-${System.currentTimeMillis()}-$i").put("skip", false)
+                .put("purpose", image.optString("purpose")).put("note", image.optString("note"))
+        })
+    }
+
+    fun addVideo(target: String, card: JSONObject) = edit(target) {
+        val videos = cards("videos")
+        if (target == "motion") videos.forEach { it.put("skip", true) }
+        putCards("videos", videos + card)
+    }
+
+    fun addAudio(target: String, card: JSONObject) = edit(target) {
+        putCards("audios", cards("audios") + card.copy().put("id", "audio-${System.nanoTime()}")
+            .put("skip", false).put("start", card.optDouble("start", 0.0)).put("duration", card.optDouble("duration", 0.0)))
+    }
+
+    fun moveCard(key: String, index: Int, destination: Int) = edit {
+        val next = cards(key).toMutableList()
+        next.add(destination, next.removeAt(index))
+        putCards(key, next)
+    }
+
+    fun videoCard(record: JSONObject, project: String, source: String): JSONObject {
+        val id = record.optInt("segment_id")
+        val key = when {
+            source == "uploads" -> record.optString("storage_name")
+            record.optString("uid").isNotEmpty() -> "uid:" + record.getString("uid")
+            else -> record.optString("dir") + "|" + record.optString("saved_at")
+        }
+        val name = listOf("original_name", "label", "tag").map { record.optString(it) }.firstOrNull { it.isNotEmpty() } ?: "视频 $id"
+        return JSONObject().put("id", "video-${System.currentTimeMillis()}-$id").put("source", source).put("project", project)
+            .put("segment_id", id).put("key", key).put("use_audio", false).put("max_side", 0).put("name", name)
+            .put("skip", false).put("purpose", "").put("note", "")
+            .put("view", JSONObject()
+                .put("video_url", record.optString("video_url").ifEmpty { record.optString("mp4_url") })
+                .put("cover_url", record.optString("cover_url").ifEmpty { record.optString("thumbnail_url") }))
+    }
+
+    fun removeCard(key: String, index: Int) = edit {
+        putCards(key, cards(key).filterIndexed { i, _ -> i != index })
+    }
+
+    fun mediaUrl(output: Output) = output.sourceUrl.takeIf { it.isNotBlank() }?.let { api.absolute(it) }
+        ?: api.view(output.filename, output.subfolder, output.type)
+
+    fun previewCard(key: String, card: JSONObject) {
+        previewOutput = Output(
+            id = card.optString("id"), filename = card.optString("filename"), subfolder = card.optString("subfolder"),
+            type = card.optString("type", "input"), video = key == "videos", audio = key == "audios",
+            sourceUrl = if (key == "videos") card.optJSONObject("view")?.optString("video_url").orEmpty() else "",
+        )
+    }
+
+    fun save(output: Output) {
+        val manager = context.getSystemService(DownloadManager::class.java)
+        val request = DownloadManager.Request(Uri.parse(api.view(output.filename, output.subfolder, output.type)))
+            .setTitle(output.filename)
+            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            .setDestinationInExternalPublicDir(
+                if (output.video) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES,
+                "H3/" + output.filename,
+            )
+        try {
+            manager.enqueue(request)
+            message = "正在保存到相册"
+        } catch (error: IllegalArgumentException) {
+            message = error.message ?: "保存失败"
+        }
+    }
+
+    fun generate() {
+        if (busy || uploading || !connected) return
+        val f = form().copy()
+        val active = { key: String -> f.cards(key).filter { !it.optBoolean("skip") } }
+        if (mode == "motion" && (active("images").isEmpty() || active("videos").size != 1)) {
+            message = "请选择角色图片和一个动作视频"
+            return
+        }
+        if (f.optString("action") != "refine" && f.optString("prompt").isBlank()) {
+            message = "先写下画面描述"
+            return
+        }
+        if (mode != "image" && f.optString("action") == "refine" && (f.optString("refine").isEmpty() || f.optString("revision").isEmpty())) {
+            message = "先选择要提升画质的片段"
+            return
+        }
+        if (mode != "image" && f.optString("project").isBlank()) { message = "请选择视频项目"; return }
+        if (f.optDouble("mp") <= 0 || f.optDouble("refMP") <= 0) { message = "像素量需大于 0"; return }
+        val submitMode = mode
+        busy = true
+        launch {
+            try {
+                api.post("/prompt", Submission.build(templates, submitMode, f, clientId))
+                message = "已加入生成队列"
+                tab = 1
+                launch { refreshResults() }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                submissionError = if (error is java.io.IOException) "提交时连接中断，请先刷新队列，确认任务是否已加入后再重试。" else error.message
+                Ui.open("submission-error")
+            } finally {
+                busy = false
+            }
+        }
+    }
+}

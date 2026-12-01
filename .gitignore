@@ -1,0 +1,16 @@
+/references/
+/.workbuddy/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log
+*.apk
+*.aab
+*.jks
+*.keystore
+keystore.properties
+signing.properties
+.env
+.env.*
+!.env.example
