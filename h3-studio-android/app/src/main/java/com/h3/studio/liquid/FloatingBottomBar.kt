@@ -33,7 +33,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -59,8 +58,12 @@ import androidx.compose.ui.util.lerp
 import kotlinx.coroutines.launch
 import com.h3.studio.isInDarkTheme
 import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.blur.ProgressiveBlur
 import top.yukonga.miuix.kmp.blur.blur
 import top.yukonga.miuix.kmp.blur.drawBackdrop
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.progressiveBlur
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
@@ -109,16 +112,19 @@ fun FloatingBottomBar(
     modifier: Modifier = Modifier,
     selectedIndex: Int,
     onSelected: (index: Int) -> Unit,
-    backdrop: Backdrop,
+    backdrop: Backdrop?,
     tabsCount: Int,
-    isBlurEnabled: Boolean = true,
+    progressiveBackgroundBlur: Boolean = false,
     content: @Composable RowScope.((Int) -> Unit) -> Unit
 ) {
     val isInDark = isInDarkTheme()
     val pillShape = remember { CircleShape }
     val accentColor = MiuixTheme.colorScheme.primary
     val surfaceContainer = MiuixTheme.colorScheme.surfaceContainer
-    val containerColor = if (isBlurEnabled) surfaceContainer.copy(0.4f) else surfaceContainer
+    val gradient = if (progressiveBackgroundBlur) ProgressiveBlur.Bottom else null
+    // Record only the material so the moving lens keeps the blur under it and never samples icons.
+    val panelBackdrop = if (backdrop != null) rememberLayerBackdrop() else null
+    val containerColor = if (backdrop != null) surfaceContainer.copy(alpha = 0.6f) else surfaceContainer
 
     val density = LocalDensity.current
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
@@ -213,17 +219,21 @@ fun FloatingBottomBar(
         dampedDragAnimation.animateToValue(index.toFloat())
     }
 
-    val interactiveHighlight = remember(animationScope, tabWidthPx, dampedDragAnimation) {
-        InteractiveHighlight(
-            animationScope = animationScope,
-            position = { size, _ ->
-                Offset(
-                    if (isLtr) (dampedDragAnimation.value + 0.5f) * tabWidthPx + panelOffset
-                    else size.width - (dampedDragAnimation.value + 0.5f) * tabWidthPx + panelOffset,
-                    size.height / 2f
-                )
-            }
-        )
+    val interactiveHighlight = if (backdrop != null) {
+        remember(animationScope, dampedDragAnimation) {
+            InteractiveHighlight(
+                animationScope = animationScope,
+                position = { size, _ ->
+                    Offset(
+                        if (isLtr) (dampedDragAnimation.value + 0.5f) * tabWidthPx + panelOffset
+                        else size.width - (dampedDragAnimation.value + 0.5f) * tabWidthPx + panelOffset,
+                        size.height / 2f,
+                    )
+                },
+            )
+        }
+    } else {
+        null
     }
 
     Box(
@@ -233,12 +243,13 @@ fun FloatingBottomBar(
                 tabWidthPx = ((totalWidthPx - with(density) { 8.dp.toPx() }) / tabsCount).coerceAtLeast(0f)
             }
             .graphicsLayer { translationX = panelOffset }
-            .then(if (isBlurEnabled) interactiveHighlight.gestureModifier else Modifier)
+            .then(interactiveHighlight?.gestureModifier ?: Modifier)
             .then(dampedDragAnimation.modifier),
         contentAlignment = Alignment.CenterStart,
     ) {
         Box(
             Modifier.matchParentSize()
+                .then(if (panelBackdrop != null) Modifier.layerBackdrop(panelBackdrop) else Modifier)
                 .dropShadow(
                     shape = pillShape,
                     shadow = Shadow(
@@ -248,18 +259,22 @@ fun FloatingBottomBar(
                     ),
                 )
                 .then(
-                    if (isBlurEnabled) {
+                    if (backdrop != null) {
                         Modifier.drawBackdrop(
                             backdrop = backdrop,
                             shape = { pillShape },
                             effects = {
-                                padding = maxOf(padding, 40.dp.toPx())
-                                vibrancy()
-                                blur(4.dp.toPx(), 4.dp.toPx())
-                                lens(
-                                    refractionHeight = 24.dp.toPx(),
-                                    refractionAmount = 24.dp.toPx(),
-                                )
+                                if (gradient != null) {
+                                    progressiveBlur(12.dp.toPx(), gradient = gradient)
+                                } else {
+                                    padding = maxOf(padding, 40.dp.toPx())
+                                    vibrancy()
+                                    blur(12.dp.toPx(), 12.dp.toPx())
+                                    lens(
+                                        refractionHeight = 24.dp.toPx(),
+                                        refractionAmount = 24.dp.toPx(),
+                                    )
+                                }
                             },
                             layerBlock = {
                                 val width = size.width.coerceAtLeast(1f)
@@ -268,16 +283,17 @@ fun FloatingBottomBar(
                                 scaleY = s
                             },
                             onDrawSurface = { drawRect(containerColor) },
+                            progressiveGradient = gradient,
                         )
                     } else {
                         Modifier.background(containerColor, pillShape)
                     }
                 )
-                .then(if (isBlurEnabled) interactiveHighlight.modifier else Modifier)
+                .then(interactiveHighlight?.modifier ?: Modifier)
         )
         if (tabWidthPx > 0f) {
             val tabWidthDp = with(density) { tabWidthPx.toDp() }
-            if (isBlurEnabled) {
+            if (panelBackdrop != null) {
                 Box(
                     Modifier
                         .padding(horizontal = 4.dp)
@@ -286,7 +302,7 @@ fun FloatingBottomBar(
                             translationX = if (isLtr) progressOffset else -progressOffset
                         }
                         .drawBackdrop(
-                            backdrop = backdrop,
+                            backdrop = panelBackdrop,
                             shape = { pillShape },
                             effects = {
                                 val progress = dampedDragAnimation.pressProgress

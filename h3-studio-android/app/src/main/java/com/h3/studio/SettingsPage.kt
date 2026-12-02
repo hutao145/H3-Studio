@@ -11,6 +11,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Computer
 import top.yukonga.miuix.kmp.icon.symbol.Settings
+import top.yukonga.miuix.kmp.icon.symbol.Theme
 import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.icon.symbol.Help
 import top.yukonga.miuix.kmp.symbol.toImageVector
@@ -44,7 +45,8 @@ fun LazyListScope.settingsPage() {
             MiuixIcons.Symbol.Computer.toImageVector(), AppPage.Connection)
     }
     section("偏好", "preferences") {
-        SettingsLink("界面与使用", "作品显示、玻璃效果、生成时亮屏", MiuixIcons.Symbol.Settings.toImageVector(), AppPage.Preferences)
+        SettingsLink(AppPage.Appearance.title, "底栏、返回手势与主题色", MiuixIcons.Symbol.Theme.toImageVector(), AppPage.Appearance)
+        SettingsLink(AppPage.Preferences.title, "作品显示、生成时亮屏", MiuixIcons.Symbol.Settings.toImageVector(), AppPage.Preferences)
     }
     section("帮助与关于", "help") {
         SettingsLink("使用说明", "连接、工作流与素材库", MiuixIcons.Symbol.Help.toImageVector(), AppPage.Help)

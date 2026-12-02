@@ -5,21 +5,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.theme.ColorSchemeMode
-import top.yukonga.miuix.kmp.theme.ThemeController
 
 @Composable
 private fun PreviewApp(tab: Int, mode: String = "image", page: AppPage = AppPage.Main) {
     Store.preview(LocalContext.current, tab, mode)
-    val controller = remember { ThemeController(ColorSchemeMode.System) }
-    MiuixTheme(controller = controller) { Scaffold { Box(Modifier.fillMaxSize()) { App(page) } } }
+    H3Theme { Scaffold { Box(Modifier.fillMaxSize()) { App(page) } } }
 }
 
 @Preview(name = "创作", widthDp = 393, heightDp = 852, showBackground = true)
@@ -50,9 +46,13 @@ fun DarkLicensesPreview() = PreviewApp(2, page = AppPage.Licenses)
 @Composable
 fun ConnectionPreview() = PreviewApp(2, page = AppPage.Connection)
 
-@Preview(name = "界面与使用", widthDp = 393, heightDp = 852, showBackground = true)
+@Preview(name = "使用偏好", widthDp = 393, heightDp = 852, showBackground = true)
 @Composable
 fun PreferencesPreview() = PreviewApp(2, page = AppPage.Preferences)
+
+@Preview(name = "外观个性化", widthDp = 393, heightDp = 852, showBackground = true)
+@Composable
+fun AppearancePreview() = PreviewApp(2, page = AppPage.Appearance)
 
 @Preview(name = "高级设置", widthDp = 393, heightDp = 852, showBackground = true)
 @Composable

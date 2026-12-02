@@ -53,7 +53,10 @@ switch ($Command) {
     'preview' {
         Push-Location (Join-Path $root 'app')
         $previewArgs = @('preview', 'render', '--output', (Join-Path $out 'preview'))
-        foreach ($name in @('CreatePreview', 'ResultsPreview', 'SettingsPreview', 'MotionPreview', 'VideoPreview', 'DarkPreview', 'MaterialSourcePreview', 'LargeTextPreview', 'LandscapePreview', 'ConnectionPreview', 'PreferencesPreview', 'AdvancedPreview', 'DarkSettingsPreview', 'LicensesPreview', 'DarkLicensesPreview')) {
+        $names = if ($Arg) { @($Arg) + $ExtraArgs } else {
+            @('CreatePreview', 'ResultsPreview', 'SettingsPreview', 'MotionPreview', 'VideoPreview', 'DarkPreview', 'MaterialSourcePreview', 'LargeTextPreview', 'LandscapePreview', 'ConnectionPreview', 'PreferencesPreview', 'AppearancePreview', 'AdvancedPreview', 'DarkSettingsPreview', 'LicensesPreview', 'DarkLicensesPreview')
+        }
+        foreach ($name in $names) {
             $previewArgs += @('--fqn', "com.h3.studio.PreviewsKt.$name")
         }
         try { & android @previewArgs } finally { Pop-Location }

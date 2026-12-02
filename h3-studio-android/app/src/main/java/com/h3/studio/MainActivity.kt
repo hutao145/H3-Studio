@@ -13,19 +13,17 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -37,6 +35,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -50,14 +50,10 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.h3.studio.effect.ColorBlendToken
-import com.h3.studio.liquid.FloatingBottomBar
-import com.h3.studio.liquid.FloatingBottomBarItem
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
@@ -69,21 +65,12 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.blur.BlurColors
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
-import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.blur.progressiveTextureBlur
 import top.yukonga.miuix.kmp.blur.textureBlur
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Back
-import top.yukonga.miuix.kmp.icon.symbol.Create
-import top.yukonga.miuix.kmp.icon.symbol.Photos
-import top.yukonga.miuix.kmp.icon.symbol.Settings
 import top.yukonga.miuix.kmp.symbol.toImageVector
-import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.theme.ThemeController
-import top.yukonga.miuix.kmp.nav.core.NavDisplay
-import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
-import top.yukonga.miuix.kmp.nav.core.rememberNavSystemCornerRadius
 import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -118,15 +105,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Store.requestConnection = { ensureNetworkPermission() }
         setContent {
-            val controller = remember { ThemeController(ColorSchemeMode.System) }
-            MiuixTheme(controller = controller) {
+            H3Theme {
                 if (Store.onboarded) App() else Onboarding()
             }
         }
     }
 }
-
-private val TABS = listOf("创作", "作品", "设置")
 
 @Composable
 fun App(initialPage: AppPage = AppPage.Main) {
@@ -145,38 +129,40 @@ fun App(initialPage: AppPage = AppPage.Main) {
         view.keepScreenOn = keepAwake
         onDispose { view.keepScreenOn = false }
     }
+    val sheetsAllowed = navigator.stack.last() !is ComputerFilesPage
+    val sheetOpen = sheetsAllowed && Ui.sheet != null
+    var sheetMounted by remember(sheetsAllowed) { mutableStateOf(false) }
+    if (sheetOpen) SideEffect { sheetMounted = true }
+    // Keep the page available to the glass until the closing animation has finished.
+    val sheetBackdrop = if (sheetOpen || sheetMounted) rememberPageBackdrop() else null
     CompositionLocalProvider(LocalNavigator provides navigator) {
-    Scaffold(snackbarHost = { SnackbarHost(snackbar, modifier = Modifier.padding(bottom = 150.dp)) }) {
-        NavDisplay(
-            backStack = navigator.stack,
-            modifier = Modifier.fillMaxSize(),
-            onBack = { navigator.back() },
-            effects = NavDisplayEffects(cornerClipRadius = rememberNavSystemCornerRadius()),
-        ) {
-            entry<AppPage> { screen ->
-                when (screen) {
-                    AppPage.Main -> MainTabs()
-                    AppPage.About -> AboutScreen()
-                    AppPage.Licenses -> SecondaryPage(screen.title) { licensesPage() }
-                    AppPage.Connection -> ConnectionScreen()
-                    AppPage.Preferences -> PreferencesScreen()
-                    AppPage.Help -> SecondaryPage(screen.title) { helpPage() }
-                    AppPage.Advanced -> AdvancedScreen()
-                    AppPage.Loras -> LoraScreen()
-                    AppPage.Prompt -> PromptScreen()
-                    AppPage.VideoCut -> VideoCutScreen()
-                    AppPage.CutSources -> CutSourcesScreen()
-                    AppPage.VideoJoin -> VideoJoinScreen()
+        Scaffold(snackbarHost = { SnackbarHost(snackbar, modifier = Modifier.padding(bottom = 150.dp)) }) {
+            H3NavHost(navigator, Modifier.fillMaxSize().recordBackdrop(sheetBackdrop)) {
+                entry<AppPage> { screen ->
+                    when (screen) {
+                        AppPage.Main -> MainTabs()
+                        AppPage.About -> AboutScreen()
+                        AppPage.Licenses -> SecondaryPage(screen.title) { licensesPage() }
+                        AppPage.Connection -> ConnectionScreen()
+                        AppPage.Appearance -> AppearanceScreen()
+                        AppPage.Preferences -> PreferencesScreen()
+                        AppPage.Help -> SecondaryPage(screen.title) { helpPage() }
+                        AppPage.Advanced -> AdvancedScreen()
+                        AppPage.Loras -> LoraScreen()
+                        AppPage.Prompt -> PromptScreen()
+                        AppPage.VideoCut -> VideoCutScreen()
+                        AppPage.CutSources -> CutSourcesScreen()
+                        AppPage.VideoJoin -> VideoJoinScreen()
+                    }
                 }
+                entry<CutPreviewPage> { page -> CutPreviewScreen(page.source) }
+                entry<ComputerFilesPage> { page -> ComputerFilesScreen(page) }
+                entry<LicensePage> { page -> LicenseScreen(page.name) }
+                entry<MediaPage>(swipeDismiss = NavSwipeDirection.None) { page -> MediaScreen(page.output, page.url) }
             }
-            entry<CutPreviewPage> { page -> CutPreviewScreen(page.source) }
-            entry<ComputerFilesPage> { page -> ComputerFilesScreen(page) }
-            entry<LicensePage> { page -> LicenseScreen(page.name) }
-            entry<MediaPage>(swipeDismiss = NavSwipeDirection.None) { page -> MediaScreen(page.output, page.url) }
+            if (sheetsAllowed) Sheets(sheetBackdrop, onDismissFinished = { sheetMounted = false })
+            CrashReport()
         }
-        if (navigator.stack.lastOrNull() !is ComputerFilesPage) Sheets()
-        CrashReport()
-    }
     }
 }
 
@@ -203,10 +189,9 @@ private fun CrashReport() {
 
 @Composable
 private fun MainTabs() {
-    val page = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
-    val icons = listOf(MiuixIcons.Symbol.Create, MiuixIcons.Symbol.Photos, MiuixIcons.Symbol.Settings).map { it.toImageVector() }
-    val tab = Store.tab.coerceAtMost(2)
-    val pager = rememberPagerState(initialPage = tab) { TABS.size }
+    val page = rememberPageBackdrop()
+    val tab = Store.tab
+    val pager = rememberPagerState(initialPage = tab) { H3Tab.entries.size }
     val focus = LocalFocusManager.current
     val keyboardVisible = WindowInsets.isImeVisible
     val compact = LocalConfiguration.current.screenHeightDp < 500 || keyboardVisible
@@ -214,24 +199,34 @@ private fun MainTabs() {
         focus.clearFocus()
         pager.springAnimateToPage(tab)
     }
-    val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding().let { if (it > 0.dp) it + 8.dp else 24.dp }
-    Column(Modifier.fillMaxSize().imePadding()) {
+    Scaffold(
+        modifier = Modifier.fillMaxSize().imePadding(),
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        bottomBar = {
+            AnimatedVisibility(
+                visible = !keyboardVisible,
+                enter = expandVertically(tween(UiTransitionMillis, easing = UiEasing)) + fadeIn(tween(UiFadeMillis)),
+                exit = shrinkVertically(tween(UiTransitionMillis, easing = UiEasing)) + fadeOut(tween(UiFadeMillis)),
+            ) { H3BottomBar(tab, { Store.tab = it }, page) }
+        },
+    ) { insets ->
+        val bottom = insets.calculateBottomPadding()
         HorizontalPager(
             state = pager,
-            modifier = Modifier.weight(1f).fillMaxWidth().layerBackdrop(page),
+            modifier = Modifier.fillMaxSize().recordBackdrop(page),
             userScrollEnabled = false,
             beyondViewportPageCount = 1,
             verticalAlignment = Alignment.Top,
             key = { it },
         ) { index ->
             if (index == 0) {
-                CreateWorkspace()
+                CreateWorkspace(bottom)
             } else {
                 val behavior = MiuixScrollBehavior()
                 val state = rememberLazyListState()
                 Column(Modifier.fillMaxSize()) {
                     TopAppBar(
-                        title = TABS[index],
+                        title = H3Tab.entries[index].label,
                         expandable = !compact,
                         scrollBehavior = behavior,
                         actions = {
@@ -244,44 +239,17 @@ private fun MainTabs() {
                         },
                     )
                     if (index == 1) {
-                        ResultsPage(Modifier.weight(1f).nestedScroll(behavior.nestedScrollConnection))
+                        ResultsPage(Modifier.weight(1f).nestedScroll(behavior.nestedScrollConnection), bottom)
                     } else LazyColumn(
                         state = state,
                         modifier = Modifier.weight(1f).fillMaxWidth().scrollEndHaptic().overScrollVertical()
                             .nestedScroll(behavior.nestedScrollConnection),
-                        contentPadding = PaddingValues(bottom = 16.dp),
+                        contentPadding = PaddingValues(bottom = bottom + 16.dp),
                         overscrollEffect = null,
                     ) {
                         settingsPage()
                     }
                 }
-            }
-        }
-        AnimatedVisibility(
-            visible = !keyboardVisible,
-            enter = expandVertically(tween(UiTransitionMillis, easing = UiEasing)) + fadeIn(tween(UiFadeMillis)),
-            exit = shrinkVertically(tween(UiTransitionMillis, easing = UiEasing)) + fadeOut(tween(UiFadeMillis)),
-        ) {
-            Box(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = bottom), contentAlignment = Alignment.Center) {
-            FloatingBottomBar(
-                modifier = Modifier.pointerInput(Unit) { detectTapGestures { } },
-                selectedIndex = tab,
-                onSelected = { Store.tab = it },
-                backdrop = page,
-                tabsCount = TABS.size,
-                isBlurEnabled = Store.glassEnabled,
-            ) { activate ->
-                TABS.forEachIndexed { index, label ->
-                    FloatingBottomBarItem(
-                        selected = tab == index,
-                        onClick = { activate(index) },
-                        modifier = Modifier.defaultMinSize(minWidth = 76.dp),
-                    ) {
-                        Icon(icons[index], contentDescription = label)
-                        Text(label, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Visible)
-                    }
-                }
-            }
             }
         }
     }
@@ -293,9 +261,9 @@ private fun AboutScreen() {
     val state = rememberLazyListState()
     var hero by remember { mutableIntStateOf(1) }
     val progress by remember { derivedStateOf { state.collapse(hero) } }
-    val page = rememberLayerBackdrop()
+    val page = rememberPageBackdrop()
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().layerBackdrop(page)) {
+        Box(Modifier.fillMaxSize().recordBackdrop(page)) {
             HeroPage("H3 创作", "版本 ${BuildConfig.VERSION_NAME}", state, { hero = it }, { progress }, 40) { aboutPage() }
         }
         CollapsedBar("关于", { progress }, page)
@@ -306,18 +274,16 @@ private fun AboutScreen() {
 }
 
 @Composable
-private fun CollapsedBar(title: String, progress: () -> Float, backdrop: LayerBackdrop) {
+private fun CollapsedBar(title: String, progress: () -> Float, backdrop: LayerBackdrop?) {
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val tint = BlurColors(blendColors = if (isInDarkTheme()) ColorBlendToken.Overlay_Extra_Thin_Dark else ColorBlendToken.Pured_Regular_Light)
+    val material = when {
+        backdrop == null -> Modifier.background(MiuixTheme.colorScheme.surface)
+        Store.blurMode == BackgroundBlur.Progressive -> Modifier.progressiveTextureBlur(backdrop, RectangleShape, 60f, colors = tint)
+        else -> Modifier.textureBlur(backdrop, RectangleShape, 60f, colors = tint)
+    }
     Box(
-        Modifier.fillMaxWidth().height(top + 56.dp)
-            .graphicsLayer { alpha = progress() }
-            .textureBlur(
-                backdrop = backdrop,
-                shape = RectangleShape,
-                blurRadius = 60f,
-                colors = BlurColors(blendColors = if (isInDarkTheme()) ColorBlendToken.Overlay_Extra_Thin_Dark else ColorBlendToken.Pured_Regular_Light),
-                enabled = progress() > 0f,
-            ),
+        Modifier.fillMaxWidth().height(top + 56.dp).graphicsLayer { alpha = progress() }.then(material),
         contentAlignment = Alignment.BottomCenter,
     ) {
         Text(title, fontSize = 18.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(bottom = 16.dp))

@@ -96,13 +96,13 @@ fun HeroPage(
     bottomPadding: Int,
     content: LazyListScope.() -> Unit,
 ) {
-    val bg = rememberLayerBackdrop()
+    val bg = if (Store.blurMode != BackgroundBlur.Off) rememberLayerBackdrop() else null
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val blend = titleBlend()
     BgEffectBackground(
         dynamicBackground = true,
         modifier = Modifier.fillMaxSize(),
-        bgModifier = Modifier.layerBackdrop(bg),
+        bgModifier = if (bg != null) Modifier.layerBackdrop(bg) else Modifier,
         alpha = { 1f - progress() },
     ) {
         Column(
@@ -118,13 +118,18 @@ fun HeroPage(
                 title,
                 fontSize = 40.sp,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.textureBlur(
-                    backdrop = bg,
-                    shape = RoundedCornerShape(16.dp),
-                    blurRadius = 150f,
-                    colors = BlurColors(blendColors = blend),
-                    contentBlendMode = BlendMode.DstIn,
-                ),
+                color = MiuixTheme.colorScheme.onSurface,
+                modifier = if (bg != null) {
+                    Modifier.textureBlur(
+                        backdrop = bg,
+                        shape = RoundedCornerShape(16.dp),
+                        blurRadius = 150f,
+                        colors = BlurColors(blendColors = blend),
+                        contentBlendMode = BlendMode.DstIn,
+                    )
+                } else {
+                    Modifier
+                },
             )
             Text(
                 subtitle,

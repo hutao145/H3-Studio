@@ -32,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import org.json.JSONObject
@@ -49,7 +50,7 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 @Composable
-fun ResultsPage(modifier: Modifier = Modifier) {
+fun ResultsPage(modifier: Modifier, bottomBarHeight: Dp) {
     var showRemoved by rememberSaveable(Store.server) { mutableStateOf(false) }
     val visibleState = rememberLazyGridState()
     val removedState = rememberLazyGridState()
@@ -59,7 +60,7 @@ fun ResultsPage(modifier: Modifier = Modifier) {
         columns = GridCells.Adaptive(if (Store.resultDensity == 1) 104.dp else 156.dp),
         state = if (showRemoved) removedState else visibleState,
         modifier = modifier.fillMaxWidth().scrollEndHaptic().overScrollVertical(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottomBarHeight + 16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         overscrollEffect = null,

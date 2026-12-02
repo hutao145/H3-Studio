@@ -99,17 +99,12 @@ private fun ErrorText(text: String) {
 
 @Composable
 fun PreferencesScreen() {
-    SecondaryPage("界面与使用") {
+    SecondaryPage(AppPage.Preferences.title) {
         section("作品显示", "results") {
             OverlayDropdownPreference(title = "缩略图密度", items = listOf("标准", "紧凑"), selectedIndex = Store.resultDensity,
                 onSelectedIndexChange = { Store.updateResultDensity(it) })
             SwitchPreference(title = "裁剪铺满缩略图", summary = "关闭时保留完整画面，不影响原图", checked = Store.cropThumbnails,
                 onCheckedChange = { Store.updateCropThumbnails(it) })
-        }
-        section("界面", "appearance") {
-            SwitchPreference(title = "玻璃效果", summary = "底部导航与二级页面顶栏", checked = Store.glassEnabled,
-                onCheckedChange = { Store.updateGlassEnabled(it) })
-            BasicComponent(title = "颜色模式", summary = "跟随系统 · Miuix 原生配色")
         }
         section("使用", "usage") {
             SwitchPreference(title = "生成时保持亮屏", summary = "仅前台生成、提交或上传时生效", checked = Store.keepAwake,

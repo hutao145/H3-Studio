@@ -27,6 +27,7 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.TopAppBar
+import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
@@ -41,7 +42,7 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 enum class AppPage(val title: String) : NavKey {
-    Main(""), VideoCut("视频裁切"), CutSources("选择源视频"), VideoJoin("长视频拼接"), Connection("连接电脑"), Preferences("界面与使用"), Help("使用说明"),
+    Main(""), VideoCut("视频裁切"), CutSources("选择源视频"), VideoJoin("长视频拼接"), Connection("连接电脑"), Appearance("外观个性化"), Preferences("使用偏好"), Help("使用说明"),
     About("关于"), Licenses("开源代码许可"), Advanced("高级设置"), Loras("风格模型"), Prompt("编辑描述"),
 }
 
@@ -115,15 +116,22 @@ fun rememberAppNavigator(initialPage: AppPage): AppNavigator {
 }
 
 @Composable
+internal fun rememberPageBackdrop(): LayerBackdrop? =
+    if (Store.blurMode == BackgroundBlur.Off) null else rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
+
+internal fun Modifier.recordBackdrop(backdrop: LayerBackdrop?): Modifier =
+    if (backdrop == null) this else layerBackdrop(backdrop)
+
+@Composable
 fun SecondaryPage(
     title: String,
     actions: @Composable RowScope.() -> Unit = {},
+    backdrop: LayerBackdrop? = rememberPageBackdrop(),
     content: LazyListScope.() -> Unit,
 ) {
     val navigator = LocalNavigator.current
     val behavior = MiuixScrollBehavior()
     val state = rememberLazyListState()
-    val backdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
     val compact = LocalConfiguration.current.screenHeightDp < 500 || WindowInsets.isImeVisible
     val backButton: @Composable () -> Unit = {
         IconButton(onClick = { navigator.back() }, modifier = Modifier.padding(start = 12.dp)) {
@@ -133,16 +141,16 @@ fun SecondaryPage(
     Scaffold(
         modifier = Modifier.imePadding(),
         topBar = {
-            if (Store.glassEnabled) GlassTopAppBar(
+            if (backdrop != null) GlassTopAppBar(
                 title = title, expandable = !compact, scrollBehavior = behavior,
-                backdrop = backdrop, progressiveBlur = true, isContentScrolled = state.canScrollBackward,
+                backdrop = backdrop, progressiveBlur = Store.blurMode == BackgroundBlur.Progressive, isContentScrolled = state.canScrollBackward,
                 navigationIcon = backButton, actions = actions,
             ) else TopAppBar(title = title, expandable = !compact, scrollBehavior = behavior, navigationIcon = backButton, actions = actions)
         },
     ) { padding ->
         LazyColumn(
             state = state,
-            modifier = Modifier.fillMaxSize().layerBackdrop(backdrop).scrollEndHaptic().overScrollVertical()
+            modifier = Modifier.fillMaxSize().recordBackdrop(backdrop).scrollEndHaptic().overScrollVertical()
                 .nestedScroll(behavior.nestedScrollConnection),
             contentPadding = PaddingValues(top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 24.dp),
             overscrollEffect = null,

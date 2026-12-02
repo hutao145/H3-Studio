@@ -73,6 +73,8 @@ import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.blur.LayerBackdrop
+import top.yukonga.miuix.kmp.glass.glassBottomSheetSurface
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
@@ -114,7 +116,7 @@ private val TITLES = mapOf(
 )
 
 @Composable
-fun Sheets() {
+fun Sheets(backdrop: LayerBackdrop?, onDismissFinished: () -> Unit) {
     var shown by remember { mutableStateOf(SheetPage("", 0)) }
     val projectsByServer = remember { mutableStateMapOf<String, List<VideoProject>>() }
     val sheet = Ui.sheet
@@ -134,7 +136,9 @@ fun Sheets() {
     }
     OverlayBottomSheet(
         show = sheet != null,
+        surface = if (backdrop != null) glassBottomSheetSurface(backdrop) else null,
         onDismissRequest = { Ui.close() },
+        onDismissFinished = onDismissFinished,
     ) {
         val pages = rememberSaveableStateHolder()
         NavigationBackHandler(

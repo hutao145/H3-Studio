@@ -113,7 +113,17 @@ object Store {
         private set
     var cropThumbnails by mutableStateOf(false)
         private set
-    var glassEnabled by mutableStateOf(true)
+    var bottomBarStyle by mutableStateOf(BottomBarStyle.Liquid)
+        private set
+    var blurMode by mutableStateOf(BackgroundBlur.Progressive)
+        private set
+    var predictiveBackEnabled by mutableStateOf(true)
+        private set
+    var swipeBackEnabled by mutableStateOf(true)
+        private set
+    var monetEnabled by mutableStateOf(false)
+        private set
+    var themeSeed by mutableStateOf(ThemeSeed.Wallpaper)
         private set
     var keepAwake by mutableStateOf(false)
         private set
@@ -167,9 +177,34 @@ object Store {
         prefs.edit().putBoolean("crop-thumbnails", value).apply()
     }
 
-    fun updateGlassEnabled(value: Boolean) {
-        glassEnabled = value
-        prefs.edit().putBoolean("glass-enabled", value).apply()
+    fun updateBottomBarStyle(value: BottomBarStyle) {
+        bottomBarStyle = value
+        prefs.edit().putString("bottom-bar-style", value.name).apply()
+    }
+
+    fun updateBlurMode(value: BackgroundBlur) {
+        blurMode = value
+        prefs.edit().putString("background-blur", value.name).apply()
+    }
+
+    fun updatePredictiveBack(value: Boolean) {
+        predictiveBackEnabled = value
+        prefs.edit().putBoolean("predictive-back", value).apply()
+    }
+
+    fun updateSwipeBack(value: Boolean) {
+        swipeBackEnabled = value
+        prefs.edit().putBoolean("swipe-back", value).apply()
+    }
+
+    fun updateMonet(value: Boolean) {
+        monetEnabled = value
+        prefs.edit().putBoolean("monet-enabled", value).apply()
+    }
+
+    fun updateThemeSeed(value: ThemeSeed) {
+        themeSeed = value
+        prefs.edit().putString("theme-seed", value.name).apply()
     }
 
     fun updateKeepAwake(value: Boolean) {
@@ -211,7 +246,13 @@ object Store {
         prefs = app.getSharedPreferences("h3", Context.MODE_PRIVATE)
         resultDensity = prefs.getInt("result-density", 0)
         cropThumbnails = prefs.getBoolean("crop-thumbnails", false)
-        glassEnabled = prefs.getBoolean("glass-enabled", true)
+        val previousBlur = if (prefs.getBoolean("glass-enabled", true)) BackgroundBlur.Progressive else BackgroundBlur.Off
+        bottomBarStyle = prefs.getString("bottom-bar-style", null)?.let(BottomBarStyle::valueOf) ?: BottomBarStyle.Liquid
+        blurMode = prefs.getString("background-blur", null)?.let(BackgroundBlur::valueOf) ?: previousBlur
+        predictiveBackEnabled = prefs.getBoolean("predictive-back", true)
+        swipeBackEnabled = prefs.getBoolean("swipe-back", true)
+        monetEnabled = prefs.getBoolean("monet-enabled", false)
+        themeSeed = prefs.getString("theme-seed", null)?.let(ThemeSeed::valueOf) ?: ThemeSeed.Wallpaper
         keepAwake = prefs.getBoolean("keep-awake", false)
         templates = JSONObject(app.assets.open("workflows.json").bufferedReader().readText())
         server = Api.normalizeAddress(prefs.getString("server", "http://10.168.191.11:8188")!!)

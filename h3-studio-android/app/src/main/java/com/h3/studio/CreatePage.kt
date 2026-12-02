@@ -44,6 +44,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -81,7 +82,7 @@ private val VIDEO_RATIOS = listOf(
 )
 
 @Composable
-fun CreateWorkspace() {
+fun CreateWorkspace(bottomBarHeight: Dp) {
     val mode = Store.mode
     val modeIndex = MODES.indexOf(mode)
     val states = MODES.map { rememberLazyListState() }
@@ -90,7 +91,7 @@ fun CreateWorkspace() {
     val pages = rememberSaveableStateHolder()
     val compact = LocalConfiguration.current.screenHeightDp < 500 || WindowInsets.isImeVisible
     LaunchedEffect(mode) { focus.clearFocus() }
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().padding(bottom = bottomBarHeight)) {
         TopAppBar(title = "创作", subtitle = if (compact) "" else Store.connectionStatus,
             expandable = !compact, scrollBehavior = behaviors[modeIndex])
         TabRowWithContour(
