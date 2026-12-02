@@ -2,21 +2,18 @@ package com.h3.studio
 
 import android.os.Build
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Album1
 import top.yukonga.miuix.kmp.icon.symbol.BottomSplitScreen1
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.DisplayBrightness
 import top.yukonga.miuix.kmp.icon.symbol.Reset
 import top.yukonga.miuix.kmp.icon.symbol.Theme
 import top.yukonga.miuix.kmp.icon.symbol.Wallpaper
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.symbol.toImageVector
-import top.yukonga.miuix.kmp.theme.ColorSchemeMode
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.theme.ThemeController
 
 enum class BottomBarStyle(val label: String) {
     Classic("关闭"), Miuix("Miuix 玻璃"), Liquid("iOS 液态玻璃"),
@@ -32,18 +29,18 @@ enum class ThemeSeed(val label: String, val color: Color?) {
 }
 
 @Composable
-internal fun H3Theme(content: @Composable () -> Unit) {
-    val mode = if (Store.monetEnabled) ColorSchemeMode.MonetSystem else ColorSchemeMode.System
-    val seed = Store.themeSeed.color
-    val controller = remember(mode, seed) { ThemeController(colorSchemeMode = mode, keyColor = seed) }
-    MiuixTheme(controller = controller, content = content)
-}
-
-@Composable
 internal fun AppearanceScreen() {
     val backdrop = rememberPageBackdrop()
     val supportsPrediction = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
     SecondaryPage(AppPage.Appearance.title, backdrop = backdrop) {
+        section("主题", "theme") {
+            GlassDropdownPreference(
+                title = "深色模式",
+                startAction = { PreferenceIcon(MiuixIcons.Symbol.DisplayBrightness.toImageVector()) },
+                items = ThemeMode.entries.map { it.label }, selectedIndex = Store.themeMode.ordinal,
+                onSelectedIndexChange = { Store.updateThemeMode(ThemeMode.entries[it]) }, backdrop = backdrop,
+            )
+        }
         section("底栏与材质", "material") {
             GlassDropdownPreference(
                 title = "悬浮底栏样式", summary = "关闭后使用通栏导航",

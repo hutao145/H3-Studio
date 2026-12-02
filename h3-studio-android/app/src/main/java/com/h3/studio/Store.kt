@@ -121,6 +121,8 @@ object Store {
         private set
     var swipeBackEnabled by mutableStateOf(true)
         private set
+    var themeMode by mutableStateOf(ThemeMode.System)
+        private set
     var monetEnabled by mutableStateOf(false)
         private set
     var themeSeed by mutableStateOf(ThemeSeed.Wallpaper)
@@ -197,6 +199,11 @@ object Store {
         prefs.edit().putBoolean("swipe-back", value).apply()
     }
 
+    fun updateThemeMode(value: ThemeMode) {
+        themeMode = value
+        prefs.edit().putString("theme-mode", value.name).apply()
+    }
+
     fun updateMonet(value: Boolean) {
         monetEnabled = value
         prefs.edit().putBoolean("monet-enabled", value).apply()
@@ -251,6 +258,7 @@ object Store {
         blurMode = prefs.getString("background-blur", null)?.let(BackgroundBlur::valueOf) ?: previousBlur
         predictiveBackEnabled = prefs.getBoolean("predictive-back", true)
         swipeBackEnabled = prefs.getBoolean("swipe-back", true)
+        themeMode = prefs.getString("theme-mode", null)?.let(ThemeMode::valueOf) ?: ThemeMode.System
         monetEnabled = prefs.getBoolean("monet-enabled", false)
         themeSeed = prefs.getString("theme-seed", null)?.let(ThemeSeed::valueOf) ?: ThemeSeed.Wallpaper
         keepAwake = prefs.getBoolean("keep-awake", false)

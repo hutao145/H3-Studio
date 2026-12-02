@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.captionBar
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
@@ -27,7 +26,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.h3.studio.liquid.FloatingBottomBar
-import com.h3.studio.liquid.FloatingBottomBarItem
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.NavigationBar
 import top.yukonga.miuix.kmp.basic.NavigationBarItem
@@ -122,24 +120,17 @@ internal fun H3BottomBar(
                     backdrop = source,
                     tabsCount = items.size,
                     progressiveBackgroundBlur = blurMode == BackgroundBlur.Progressive,
-                ) { activate ->
-                    items.forEachIndexed { index, item ->
-                        FloatingBottomBarItem(
-                            selected = selectedIndex == index,
-                            onClick = { activate(index) },
-                            modifier = Modifier.defaultMinSize(minWidth = 76.dp),
-                        ) {
-                            Icon(item.icon, contentDescription = null, modifier = Modifier.size(24.dp))
-                            Text(
-                                text = item.label,
-                                fontSize = 11.sp,
-                                lineHeight = 14.sp,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
+                ) { index ->
+                    val item = items[index]
+                    Icon(item.icon, contentDescription = null, modifier = Modifier.size(24.dp))
+                    Text(
+                        text = item.label,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }

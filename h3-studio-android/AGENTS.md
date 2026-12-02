@@ -31,7 +31,7 @@ Compose + Miuix 的 ComfyUI 手机客户端，包名 `com.h3.studio`，minSdk 33
 ## 设计
 
 - 界面布局与动画约定见 `DESIGN.md`；修改界面时先读取，用户的审美反馈记录在该文件。
-- 默认使用 Miuix 原生配色（`ColorSchemeMode.System`）。用户开启莫奈时使用 `MonetSystem`。
+- 外观默认跟随系统。`H3Theme` 统一处理原生／莫奈配色与浅色／深色选择，玻璃与系统栏图标读取应用实际明暗。
 - 当前 Miuix 的弹窗使用 NavigationEvent，Activity Compose 保持 `1.13.0` 或配套新版本；旧版 `1.10.1` 不提供返回事件宿主，会在打开弹窗时崩溃。
 - Miuix Nav `0.9.5-rc03` 要求 JVM 21，构建统一使用 `D:\ctrl\Android\jdk-21`。长表单二级页走 `LocalNavigator` / `SecondaryPage`，不要再塞回 `Sheets`。
 - 参考源码在 `..\references\`：Miuix 示例、KernelSU（底栏与液态玻璃）、InstallerX（关于页）、HyperCeiler（glow.glsl 引导页）、XMillet（分组设置与二级导航）。

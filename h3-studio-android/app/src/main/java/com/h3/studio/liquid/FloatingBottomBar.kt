@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -51,6 +52,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastCoerceIn
@@ -61,19 +63,30 @@ import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.ProgressiveBlur
 import top.yukonga.miuix.kmp.blur.blur
 import top.yukonga.miuix.kmp.blur.drawBackdrop
-import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.progressiveBlur
-import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.material.EdgeLightSource
+import top.yukonga.miuix.kmp.material.EdgePeak
+import top.yukonga.miuix.kmp.material.EdgeStroke
+import top.yukonga.miuix.kmp.material.edgeStroke
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sign
 
+private val glassRim = EdgeStroke(
+    width = 0.8.dp,
+    bevel = 1.8.dp,
+    color = Color.White.copy(alpha = 0.08f),
+    primary = EdgeLightSource(-0.2f, -0.1f, -0.05f, intensity = 0.9f),
+    secondary = EdgeLightSource(1f, 1.1f, -0.4f, intensity = 0.4f),
+    peak = EdgePeak.Dual,
+)
 
 @Composable
-fun RowScope.FloatingBottomBarItem(
+private fun RowScope.FloatingBottomBarItem(
     selected: Boolean,
+    highlighted: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
@@ -102,7 +115,7 @@ fun RowScope.FloatingBottomBarItem(
         verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        val color = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface
+        val color = if (highlighted) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface
         CompositionLocalProvider(LocalContentColor provides color) { content() }
     }
 }
@@ -115,16 +128,15 @@ fun FloatingBottomBar(
     backdrop: Backdrop?,
     tabsCount: Int,
     progressiveBackgroundBlur: Boolean = false,
-    content: @Composable RowScope.((Int) -> Unit) -> Unit
+    content: @Composable ColumnScope.(Int) -> Unit
 ) {
     val isInDark = isInDarkTheme()
     val pillShape = remember { CircleShape }
     val accentColor = MiuixTheme.colorScheme.primary
     val surfaceContainer = MiuixTheme.colorScheme.surfaceContainer
     val gradient = if (progressiveBackgroundBlur) ProgressiveBlur.Bottom else null
-    // Record only the material so the moving lens keeps the blur under it and never samples icons.
-    val panelBackdrop = if (backdrop != null) rememberLayerBackdrop() else null
-    val containerColor = if (backdrop != null) surfaceContainer.copy(alpha = 0.6f) else surfaceContainer
+    val glassTint = surfaceContainer.copy(alpha = if (isInDark) 0.32f else 0.22f)
+    val selectionTint = accentColor.copy(alpha = if (isInDark) 0.19f else 0.09f)
 
     val density = LocalDensity.current
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
@@ -203,6 +215,8 @@ fun FloatingBottomBar(
         )
     }
 
+    val lensIndex by remember(dampedDragAnimation) { derivedStateOf { dampedDragAnimation.value.roundToInt() } }
+
     LaunchedEffect(selectedIndex) {
         if (currentIndex != selectedIndex) {
             currentIndex = selectedIndex
@@ -249,13 +263,13 @@ fun FloatingBottomBar(
     ) {
         Box(
             Modifier.matchParentSize()
-                .then(if (panelBackdrop != null) Modifier.layerBackdrop(panelBackdrop) else Modifier)
                 .dropShadow(
                     shape = pillShape,
                     shadow = Shadow(
-                        radius = 10.dp,
+                        radius = 8.dp,
+                        offset = DpOffset(0.dp, 2.dp),
                         color = Color.Black,
-                        alpha = if (isInDark) 0.2f else 0.1f,
+                        alpha = if (isInDark) 0.22f else 0.09f,
                     ),
                 )
                 .then(
@@ -264,17 +278,14 @@ fun FloatingBottomBar(
                             backdrop = backdrop,
                             shape = { pillShape },
                             effects = {
+                                padding = maxOf(padding, 40.dp.toPx())
+                                vibrancy()
                                 if (gradient != null) {
-                                    progressiveBlur(12.dp.toPx(), gradient = gradient)
+                                    progressiveBlur(6.dp.toPx(), gradient = gradient)
                                 } else {
-                                    padding = maxOf(padding, 40.dp.toPx())
-                                    vibrancy()
-                                    blur(12.dp.toPx(), 12.dp.toPx())
-                                    lens(
-                                        refractionHeight = 24.dp.toPx(),
-                                        refractionAmount = 24.dp.toPx(),
-                                    )
+                                    blur(4.dp.toPx())
                                 }
+                                lens(refractionHeight = 24.dp.toPx(), refractionAmount = 24.dp.toPx())
                             },
                             layerBlock = {
                                 val width = size.width.coerceAtLeast(1f)
@@ -282,18 +293,18 @@ fun FloatingBottomBar(
                                 scaleX = s
                                 scaleY = s
                             },
-                            onDrawSurface = { drawRect(containerColor) },
+                            onDrawSurface = { drawRect(glassTint) },
                             progressiveGradient = gradient,
-                        )
+                        ).edgeStroke(shape = pillShape, stroke = glassRim, alpha = if (isInDark) 0.55f else 0.75f)
                     } else {
-                        Modifier.background(containerColor, pillShape)
+                        Modifier.background(surfaceContainer, pillShape)
                     }
                 )
                 .then(interactiveHighlight?.modifier ?: Modifier)
         )
         if (tabWidthPx > 0f) {
             val tabWidthDp = with(density) { tabWidthPx.toDp() }
-            if (panelBackdrop != null) {
+            if (backdrop != null) {
                 Box(
                     Modifier
                         .padding(horizontal = 4.dp)
@@ -302,15 +313,19 @@ fun FloatingBottomBar(
                             translationX = if (isLtr) progressOffset else -progressOffset
                         }
                         .drawBackdrop(
-                            backdrop = panelBackdrop,
+                            // Sample the page directly so the lens can pull detail from beyond the bar.
+                            backdrop = backdrop,
                             shape = { pillShape },
                             effects = {
                                 val progress = dampedDragAnimation.pressProgress
+                                padding = maxOf(padding, 24.dp.toPx())
+                                vibrancy()
+                                blur(2.dp.toPx())
                                 lens(
-                                    refractionHeight = 10.dp.toPx() * progress,
-                                    refractionAmount = 14.dp.toPx() * progress,
+                                    refractionHeight = lerp(9f, 16f, progress).dp.toPx(),
+                                    refractionAmount = lerp(10f, 22f, progress).dp.toPx(),
                                     depthEffect = true,
-                                    chromaticAberration = 0.5f,
+                                    chromaticAberration = 0.35f * progress,
                                 )
                             },
                             layerBlock = {
@@ -322,18 +337,19 @@ fun FloatingBottomBar(
                             },
                             onDrawSurface = {
                                 val progress = dampedDragAnimation.pressProgress
-                                drawRect(
-                                    color = if (!isInDark) accentColor.copy(alpha = 0.13f) else accentColor.copy(alpha = 0.22f),
-                                    alpha = 1f - progress,
-                                )
-                                drawRect(Color.Black.copy(alpha = 0.03f * progress))
+                                drawRect(glassTint, alpha = lerp(0.9f, 0.55f, progress))
+                                drawRect(selectionTint, alpha = lerp(1f, 0.35f, progress))
                             },
                         )
+                        .edgeStroke(shape = pillShape, stroke = { glassRim }, alpha = {
+                            lerp(0.45f, 0.95f, dampedDragAnimation.pressProgress)
+                        })
                         .innerShadow(shape = pillShape) {
-                            InnerShadow(
-                                radius = 8.dp * dampedDragAnimation.pressProgress,
-                                color = Color.Black.copy(alpha = 0.15f),
-                                alpha = dampedDragAnimation.pressProgress,
+                            val progress = dampedDragAnimation.pressProgress
+                            if (progress == 0f) null else InnerShadow(
+                                radius = 5.dp * progress,
+                                color = Color.Black.copy(alpha = 0.09f),
+                                alpha = progress,
                             )
                         }
                         .height(56.dp)
@@ -346,7 +362,20 @@ fun FloatingBottomBar(
             }
         }
         Row(Modifier.selectableGroup().height(64.dp).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            content(::activateTab)
+            repeat(tabsCount) { index ->
+                val optics = if (backdrop == null) Modifier else Modifier.graphicsLayer {
+                    val proximity = (1f - abs(dampedDragAnimation.value - index)).coerceIn(0f, 1f)
+                    val scale = 1f + 0.18f * proximity * dampedDragAnimation.pressProgress
+                    scaleX = scale
+                    scaleY = scale
+                }
+                FloatingBottomBarItem(
+                    selected = index == selectedIndex,
+                    highlighted = index == (if (backdrop == null) selectedIndex else lensIndex),
+                    onClick = { activateTab(index) },
+                    modifier = Modifier.defaultMinSize(minWidth = 76.dp).then(optics),
+                ) { content(index) }
+            }
         }
     }
 }

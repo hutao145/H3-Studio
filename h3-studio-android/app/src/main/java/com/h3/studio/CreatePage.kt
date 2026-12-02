@@ -12,6 +12,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -33,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -41,6 +43,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextOverflow
@@ -89,9 +93,14 @@ fun CreateWorkspace(bottomBarHeight: Dp) {
     val behaviors = MODES.map { MiuixScrollBehavior() }
     val focus = LocalFocusManager.current
     val pages = rememberSaveableStateHolder()
-    val compact = LocalConfiguration.current.screenHeightDp < 500 || WindowInsets.isImeVisible
+    val keyboardVisible = WindowInsets.isImeVisible
+    val compact = LocalConfiguration.current.screenHeightDp < 500 || keyboardVisible
+    val drawUnderGlass = Store.bottomBarStyle == BottomBarStyle.Liquid && Store.blurMode != BackgroundBlur.Off && !keyboardVisible
+    val density = LocalDensity.current
+    var generateHeight by remember(density) { mutableStateOf(0.dp) }
+    val controlsHeight = bottomBarHeight + generateHeight
     LaunchedEffect(mode) { focus.clearFocus() }
-    Column(Modifier.fillMaxSize().padding(bottom = bottomBarHeight)) {
+    Column(Modifier.fillMaxSize()) {
         TopAppBar(title = "创作", subtitle = if (compact) "" else Store.connectionStatus,
             expandable = !compact, scrollBehavior = behaviors[modeIndex])
         TabRowWithContour(
@@ -100,29 +109,34 @@ fun CreateWorkspace(bottomBarHeight: Dp) {
             onTabSelected = { if (it != modeIndex) Store.switchMode(MODES[it]) },
             modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
         )
-        AnimatedContent(
-            targetState = mode,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            transitionSpec = {
-                val direction = if (MODES.indexOf(targetState) > MODES.indexOf(initialState)) 1 else -1
-                (slideInHorizontally(tween(UiTransitionMillis, easing = UiEasing)) { direction * it / 8 } + fadeIn(tween(UiFadeMillis)))
-                    .togetherWith(slideOutHorizontally(tween(UiTransitionMillis, easing = UiEasing)) { -direction * it / 8 } + fadeOut(tween(UiFadeMillis)))
-                    .using(null)
-            },
-            label = "creation-mode",
-        ) { shownMode ->
-            pages.SaveableStateProvider(shownMode) {
-            val index = MODES.indexOf(shownMode)
-            LazyColumn(
-                state = states[index],
-                modifier = Modifier.fillMaxSize().scrollEndHaptic().overScrollVertical()
-                    .nestedScroll(behaviors[index].nestedScrollConnection),
-                contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp),
-                overscrollEffect = null,
-            ) { createPage(shownMode) }
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+            AnimatedContent(
+                targetState = mode,
+                modifier = Modifier.fillMaxSize().padding(bottom = if (drawUnderGlass) 0.dp else controlsHeight),
+                transitionSpec = {
+                    val direction = if (MODES.indexOf(targetState) > MODES.indexOf(initialState)) 1 else -1
+                    (slideInHorizontally(tween(UiTransitionMillis, easing = UiEasing)) { direction * it / 8 } + fadeIn(tween(UiFadeMillis)))
+                        .togetherWith(slideOutHorizontally(tween(UiTransitionMillis, easing = UiEasing)) { -direction * it / 8 } + fadeOut(tween(UiFadeMillis)))
+                        .using(null)
+                },
+                label = "creation-mode",
+            ) { shownMode ->
+                pages.SaveableStateProvider(shownMode) {
+                    val index = MODES.indexOf(shownMode)
+                    LazyColumn(
+                        state = states[index],
+                        modifier = Modifier.fillMaxSize().scrollEndHaptic().overScrollVertical()
+                            .nestedScroll(behaviors[index].nestedScrollConnection),
+                        contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp + if (drawUnderGlass) controlsHeight else 0.dp),
+                        overscrollEffect = null,
+                    ) { createPage(shownMode) }
+                }
             }
+            GenerateBar(
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottomBarHeight)
+                    .onSizeChanged { generateHeight = with(density) { it.height.toDp() } },
+            )
         }
-        GenerateBar()
     }
 }
 
@@ -377,7 +391,7 @@ private fun Settings(mode: String) {
 }
 
 @Composable
-fun GenerateBar() {
+private fun GenerateBar(modifier: Modifier) {
     val f = Store.form()
     val label = when {
         Store.uploading -> "正在上传…"
@@ -395,7 +409,7 @@ fun GenerateBar() {
         enabled = Store.connected && !Store.busy && !Store.uploading,
         colors = ButtonDefaults.buttonColorsPrimary(),
         minHeight = 52.dp,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
         AnimatedContent(
             targetState = label,
