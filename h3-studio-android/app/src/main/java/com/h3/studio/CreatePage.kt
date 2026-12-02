@@ -94,7 +94,8 @@ fun CreateWorkspace(bottomBarHeight: Dp) {
     val pages = rememberSaveableStateHolder()
     val keyboardVisible = WindowInsets.isImeVisible
     val compact = LocalConfiguration.current.screenHeightDp < 500 || keyboardVisible
-    val drawUnderGlass = Store.bottomBarStyle == BottomBarStyle.Liquid && Store.blurMode != BackgroundBlur.Off && !keyboardVisible
+    // Both floating glass bars sample the scrolling content behind them.
+    val drawUnderGlass = Store.bottomBarStyle != BottomBarStyle.Classic && Store.blurMode != BackgroundBlur.Off && !keyboardVisible
     val density = LocalDensity.current
     var generateHeight by remember(density) { mutableStateOf(0.dp) }
     val controlsHeight = bottomBarHeight + generateHeight
