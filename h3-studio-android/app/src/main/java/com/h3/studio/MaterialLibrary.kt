@@ -26,7 +26,6 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Close1
 import top.yukonga.miuix.kmp.icon.symbol.Search
-import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -83,7 +82,7 @@ internal fun VideoLibrary() {
     val project = Store.libraryProject(source)
     var projectsRead by remember(source, Store.server) { mutableStateOf(false) }
     LibraryGrid(Library(source, project), columns = 2, projectsRead = projectsRead, header = {
-        OverlayDropdownPreference(items = listOf("已裁切片段", "已导入视频"), selectedIndex = sources.indexOf(source), title = "来源",
+        H3DropdownPreference(items = listOf("已裁切片段", "已导入视频"), selectedIndex = sources.indexOf(source), title = "来源",
             onSelectedIndexChange = { Store.videoLibrarySource = sources[it] })
         LibraryPicker(source) { projectsRead = true }
     }, actions = {

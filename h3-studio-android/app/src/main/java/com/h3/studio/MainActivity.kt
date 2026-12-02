@@ -212,38 +212,40 @@ private fun MainTabs() {
         },
     ) { insets ->
         val bottom = insets.calculateBottomPadding()
-        HorizontalPager(
-            state = pager,
-            modifier = Modifier.fillMaxSize().recordBackdrop(page),
-            userScrollEnabled = false,
-            beyondViewportPageCount = 1,
-            verticalAlignment = Alignment.Top,
-            key = { it },
-        ) { index ->
-            if (index == 0) {
-                CreateWorkspace(bottom)
-            } else {
-                val behavior = MiuixScrollBehavior()
-                val state = rememberLazyListState()
-                Column(Modifier.fillMaxSize()) {
-                    TopAppBar(
-                        title = H3Tab.entries[index].label,
-                        expandable = !compact,
-                        scrollBehavior = behavior,
-                        actions = {
-                            if (index == 1) ResultsRefreshAction()
-                        },
-                    )
-                    if (index == 1) {
-                        ResultsPage(Modifier.weight(1f).nestedScroll(behavior.nestedScrollConnection), bottom)
-                    } else LazyColumn(
-                        state = state,
-                        modifier = Modifier.weight(1f).fillMaxWidth().scrollEndHaptic().overScrollVertical()
-                            .nestedScroll(behavior.nestedScrollConnection),
-                        contentPadding = PaddingValues(bottom = bottom + 16.dp),
-                        overscrollEffect = null,
-                    ) {
-                        settingsPage()
+        CompositionLocalProvider(LocalMenuBackdrop provides page) {
+            HorizontalPager(
+                state = pager,
+                modifier = Modifier.fillMaxSize().recordBackdrop(page),
+                userScrollEnabled = false,
+                beyondViewportPageCount = 1,
+                verticalAlignment = Alignment.Top,
+                key = { it },
+            ) { index ->
+                if (index == 0) {
+                    CreateWorkspace(bottom)
+                } else {
+                    val behavior = MiuixScrollBehavior()
+                    val state = rememberLazyListState()
+                    Column(Modifier.fillMaxSize()) {
+                        TopAppBar(
+                            title = H3Tab.entries[index].label,
+                            expandable = !compact,
+                            scrollBehavior = behavior,
+                            actions = {
+                                if (index == 1) ResultsRefreshAction()
+                            },
+                        )
+                        if (index == 1) {
+                            ResultsPage(Modifier.weight(1f).nestedScroll(behavior.nestedScrollConnection), bottom)
+                        } else LazyColumn(
+                            state = state,
+                            modifier = Modifier.weight(1f).fillMaxWidth().scrollEndHaptic().overScrollVertical()
+                                .nestedScroll(behavior.nestedScrollConnection),
+                            contentPadding = PaddingValues(bottom = bottom + 16.dp),
+                            overscrollEffect = null,
+                        ) {
+                            settingsPage()
+                        }
                     }
                 }
             }

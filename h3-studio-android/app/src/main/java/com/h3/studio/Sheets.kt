@@ -32,6 +32,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -72,7 +73,6 @@ import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.glass.glassBottomSheetSurface
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -134,88 +134,92 @@ fun Sheets(backdrop: LayerBackdrop?, onDismissFinished: () -> Unit) {
         uploadProject = Store.libraryProject(if (kind == "video") "uploads" else kind)
         Ui.close()
     }
+    val menuBackdrop = rememberPageBackdrop()
     OverlayBottomSheet(
         show = sheet != null,
+        modifier = Modifier.recordBackdrop(menuBackdrop),
         surface = if (backdrop != null) glassBottomSheetSurface(backdrop) else null,
         onDismissRequest = { Ui.close() },
         onDismissFinished = onDismissFinished,
     ) {
-        val pages = rememberSaveableStateHolder()
-        NavigationBackHandler(
-            state = rememberNavigationEventState(currentInfo = NavigationEventInfo.None),
-            isBackEnabled = sheet != null && Ui.depth > 1,
-            onBackCompleted = { Ui.back() },
-        )
-        AnimatedContent(
-            targetState = shown,
-            contentKey = { it.route },
-            transitionSpec = {
-                val direction = if (targetState.depth >= initialState.depth) 1 else -1
-                (slideInHorizontally(tween(UiTransitionMillis, easing = UiEasing)) { direction * it / 10 } + fadeIn(tween(UiFadeMillis)))
-                    .togetherWith(slideOutHorizontally(tween(UiTransitionMillis, easing = UiEasing)) { -direction * it / 10 } + fadeOut(tween(UiFadeMillis)))
-                    .using(SizeTransform { _, _ -> tween(UiTransitionMillis, easing = UiEasing) })
-            },
-            label = "sheet-page",
-        ) { page ->
-            val shown = page.route
-            pages.SaveableStateProvider(shown) {
-            val libraryPicker = shown.startsWith("library-picker:")
-            if (libraryPicker) DisposableEffect(shown) { onDispose { pages.removeState(shown) } }
-            val library = shown.startsWith("library:") || libraryPicker
-            Column(if (library) Modifier.height(sheetHeight) else Modifier.heightIn(max = sheetHeight)) {
-                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (page.depth > 1) IconButton(onClick = { Ui.back() }, minHeight = 48.dp, minWidth = 48.dp) {
-                        Icon(MiuixIcons.Symbol.Back.toImageVector(), contentDescription = "返回上一级", modifier = Modifier.size(22.dp))
+        CompositionLocalProvider(LocalMenuBackdrop provides menuBackdrop) {
+            val pages = rememberSaveableStateHolder()
+            NavigationBackHandler(
+                state = rememberNavigationEventState(currentInfo = NavigationEventInfo.None),
+                isBackEnabled = sheet != null && Ui.depth > 1,
+                onBackCompleted = { Ui.back() },
+            )
+            AnimatedContent(
+                targetState = shown,
+                contentKey = { it.route },
+                transitionSpec = {
+                    val direction = if (targetState.depth >= initialState.depth) 1 else -1
+                    (slideInHorizontally(tween(UiTransitionMillis, easing = UiEasing)) { direction * it / 10 } + fadeIn(tween(UiFadeMillis)))
+                        .togetherWith(slideOutHorizontally(tween(UiTransitionMillis, easing = UiEasing)) { -direction * it / 10 } + fadeOut(tween(UiFadeMillis)))
+                        .using(SizeTransform { _, _ -> tween(UiTransitionMillis, easing = UiEasing) })
+                },
+                label = "sheet-page",
+            ) { page ->
+                val shown = page.route
+                pages.SaveableStateProvider(shown) {
+                val libraryPicker = shown.startsWith("library-picker:")
+                if (libraryPicker) DisposableEffect(shown) { onDispose { pages.removeState(shown) } }
+                val library = shown.startsWith("library:") || libraryPicker
+                Column(if (library) Modifier.height(sheetHeight) else Modifier.heightIn(max = sheetHeight)) {
+                    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (page.depth > 1) IconButton(onClick = { Ui.back() }, minHeight = 48.dp, minWidth = 48.dp) {
+                            Icon(MiuixIcons.Symbol.Back.toImageVector(), contentDescription = "返回上一级", modifier = Modifier.size(22.dp))
+                        }
+                        Text(
+                            TITLES[shown] ?: if (shown.startsWith("card:")) "素材" else "",
+                            style = MiuixTheme.textStyles.title3,
+                            modifier = Modifier.weight(1f).padding(start = 8.dp),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                        IconButton(onClick = { Ui.close() }, minHeight = 48.dp, minWidth = 48.dp) {
+                            Icon(MiuixIcons.Symbol.Close1.toImageVector(), contentDescription = "关闭", modifier = Modifier.size(20.dp))
+                        }
                     }
-                    Text(
-                        TITLES[shown] ?: if (shown.startsWith("card:")) "素材" else "",
-                        style = MiuixTheme.textStyles.title3,
-                        modifier = Modifier.weight(1f).padding(start = 8.dp),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    val bodyModifier = when {
+                        library -> Modifier.weight(1f)
+                        shown == "project" -> Modifier.weight(1f, fill = false).padding(bottom = 16.dp)
+                        else -> Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)
+                    }
+                    Column(bodyModifier) {
+                when {
+                    shown == "source:image" -> MediaSources("image") {
+                        prepareUpload("image"); images.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }
+                    shown == "source:video" -> MediaSources("video") {
+                        prepareUpload("video"); pickVideo()
+                    }
+                    shown == "source:any" -> Sources(
+                        "图片" to { Ui.open("source:image") },
+                        "视频" to { Ui.open("source:video") },
+                        "音频" to { Ui.open("source:audio") },
                     )
-                    IconButton(onClick = { Ui.close() }, minHeight = 48.dp, minWidth = 48.dp) {
-                        Icon(MiuixIcons.Symbol.Close1.toImageVector(), contentDescription = "关闭", modifier = Modifier.size(20.dp))
+                    shown == "source:audio" -> MediaSources("audio") { prepareUpload("audio"); audio.launch(arrayOf("audio/*")) }
+                    shown == "library:image" -> ReferenceLibrary("image")
+                    shown == "library:audio" -> ReferenceLibrary("audio")
+                    shown == "library:video" -> VideoLibrary()
+                    libraryPicker -> LibraryDirectory(scope = shown.substringAfter(':'), onDone = { if (Ui.sheet == shown) Ui.back() })
+                    shown == "project" -> Projects(projectsByServer)
+                    shown == "clips" -> Clips()
+                    shown == "browse-clips" -> Clips(browse = true)
+                    shown == "output-actions" -> OutputActions()
+                    shown == "tokens" -> Tokens()
+                    shown == "clear" -> Confirm("清空") { Store.edit { put("prompt", "") } }
+                    shown == "stop" -> Confirm("停止生成") { Store.stop() }
+                    shown == "submission-error" -> {
+                        Text(Store.submissionError.orEmpty(), modifier = Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()))
+                        TextButton(text = "返回调整", onClick = { Ui.close() }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
+                    }
+                    shown == "refs" -> RoleImages()
+                    shown.startsWith("card:") -> CardSheet(shown.split(":")[1], shown.split(":")[2].toInt())
+                }
                     }
                 }
-                val bodyModifier = when {
-                    library -> Modifier.weight(1f)
-                    shown == "project" -> Modifier.weight(1f, fill = false).padding(bottom = 16.dp)
-                    else -> Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)
                 }
-                Column(bodyModifier) {
-            when {
-                shown == "source:image" -> MediaSources("image") {
-                    prepareUpload("image"); images.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                }
-                shown == "source:video" -> MediaSources("video") {
-                    prepareUpload("video"); pickVideo()
-                }
-                shown == "source:any" -> Sources(
-                    "图片" to { Ui.open("source:image") },
-                    "视频" to { Ui.open("source:video") },
-                    "音频" to { Ui.open("source:audio") },
-                )
-                shown == "source:audio" -> MediaSources("audio") { prepareUpload("audio"); audio.launch(arrayOf("audio/*")) }
-                shown == "library:image" -> ReferenceLibrary("image")
-                shown == "library:audio" -> ReferenceLibrary("audio")
-                shown == "library:video" -> VideoLibrary()
-                libraryPicker -> LibraryDirectory(scope = shown.substringAfter(':'), onDone = { if (Ui.sheet == shown) Ui.back() })
-                shown == "project" -> Projects(projectsByServer)
-                shown == "clips" -> Clips()
-                shown == "browse-clips" -> Clips(browse = true)
-                shown == "output-actions" -> OutputActions()
-                shown == "tokens" -> Tokens()
-                shown == "clear" -> Confirm("清空") { Store.edit { put("prompt", "") } }
-                shown == "stop" -> Confirm("停止生成") { Store.stop() }
-                shown == "submission-error" -> {
-                    Text(Store.submissionError.orEmpty(), modifier = Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()))
-                    TextButton(text = "返回调整", onClick = { Ui.close() }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
-                }
-                shown == "refs" -> RoleImages()
-                shown.startsWith("card:") -> CardSheet(shown.split(":")[1], shown.split(":")[2].toInt())
-            }
-                }
-            }
             }
         }
     }

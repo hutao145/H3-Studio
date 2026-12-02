@@ -28,7 +28,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -101,7 +100,7 @@ private fun ErrorText(text: String) {
 fun PreferencesScreen() {
     SecondaryPage(AppPage.Preferences.title) {
         section("作品显示", "results") {
-            OverlayDropdownPreference(title = "缩略图密度", items = listOf("标准", "紧凑"), selectedIndex = Store.resultDensity,
+            H3DropdownPreference(title = "缩略图密度", items = listOf("标准", "紧凑"), selectedIndex = Store.resultDensity,
                 onSelectedIndexChange = { Store.updateResultDensity(it) })
             SwitchPreference(title = "裁剪铺满缩略图", summary = "关闭时保留完整画面，不影响原图", checked = Store.cropThumbnails,
                 onCheckedChange = { Store.updateCropThumbnails(it) })

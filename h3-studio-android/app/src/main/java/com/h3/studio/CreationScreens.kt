@@ -12,7 +12,6 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.TextFieldDefaults
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 @Composable
@@ -35,9 +34,9 @@ fun AdvancedScreen() {
             }
             if (video) {
                 val ratios = listOf("1:1", "5:4", "4:3", "3:2", "16:9", "1.85:1", "2:1", "21:9", "2.39:1", "自定义")
-                OverlayDropdownPreference(items = ratios, selectedIndex = ratios.indexOf(form.optString("ratio")).coerceAtLeast(0), title = "画面比例",
+                H3DropdownPreference(items = ratios, selectedIndex = ratios.indexOf(form.optString("ratio")).coerceAtLeast(0), title = "画面比例",
                     onSelectedIndexChange = { index -> Store.edit(mode) { put("ratio", ratios[index]) } })
-                OverlayDropdownPreference(items = listOf("横屏", "竖屏"), selectedIndex = if (form.optString("orientation") == "竖") 1 else 0, title = "方向",
+                H3DropdownPreference(items = listOf("横屏", "竖屏"), selectedIndex = if (form.optString("orientation") == "竖") 1 else 0, title = "方向",
                     onSelectedIndexChange = { index -> Store.edit(mode) { put("orientation", if (index == 1) "竖" else "横") } })
                 if (form.optString("ratio") == "自定义") Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                     NumberField("宽度（像素）", form.optString("customWidth")) { value -> value.toIntOrNull()?.let { Store.edit(mode) { put("customWidth", it) } } }
@@ -55,7 +54,7 @@ fun AdvancedScreen() {
             }
             section("接续", "continuation") {
                 val contextFrames = listOf("5", "22", "39", "56")
-                OverlayDropdownPreference(items = contextFrames.map { "$it 帧" }, selectedIndex = contextFrames.indexOf(form.optString("context")).coerceAtLeast(0), title = "接续参考帧数",
+                H3DropdownPreference(items = contextFrames.map { "$it 帧" }, selectedIndex = contextFrames.indexOf(form.optString("context")).coerceAtLeast(0), title = "接续参考帧数",
                     onSelectedIndexChange = { index -> Store.edit(mode) { put("context", contextFrames[index]) } })
                 if (mode == "video") {
                     SwitchPreference(checked = form.optBoolean("audioContext"), onCheckedChange = { value -> Store.edit(mode) { put("audioContext", value) } }, title = "同时接续声音")

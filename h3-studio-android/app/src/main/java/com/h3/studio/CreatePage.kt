@@ -72,7 +72,6 @@ import top.yukonga.miuix.kmp.icon.symbol.Next
 import top.yukonga.miuix.kmp.icon.symbol.Music1
 import top.yukonga.miuix.kmp.icon.symbol.Video
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -156,7 +155,7 @@ fun LazyListScope.createPage(mode: String) {
                 },
             )
             val action = f.optString("action")
-            OverlayDropdownPreference(
+            H3DropdownPreference(
                 items = ACTIONS.map { it.second },
                 selectedIndex = ACTIONS.indexOfFirst { it.first == action },
                 title = "本次生成",
@@ -329,7 +328,7 @@ private fun Settings(mode: String) {
     val motion = mode == "motion"
     if (image) {
         val ratios = Store.templates.getJSONObject("image").getJSONArray("ratios").let { a -> List(a.length()) { a.getString(it) } }
-        OverlayDropdownPreference(
+        H3DropdownPreference(
             items = ratios.map { it.substringBefore(" ") },
             selectedIndex = ratios.indexOf(f.optString("ratio")).coerceAtLeast(0),
             title = "画面比例",
@@ -337,7 +336,7 @@ private fun Settings(mode: String) {
         )
     } else {
         val current = VIDEO_RATIOS.indexOfFirst { it.first == f.optString("ratio") && it.second == f.optString("orientation") }
-        OverlayDropdownPreference(
+        H3DropdownPreference(
             items = VIDEO_RATIOS.map { it.third },
             selectedIndex = current.coerceAtLeast(0),
             title = "画面比例",
@@ -349,7 +348,7 @@ private fun Settings(mode: String) {
     val sizes = if (image) listOf(0.5, 1.0, 2.0) else listOf(0.2, 0.4, 0.8)
     val mp = f.optDouble("mp")
     val sizeOptions = if (sizes.any { it == mp }) sizes else sizes + mp
-    OverlayDropdownPreference(
+    H3DropdownPreference(
         items = sizeOptions.map { it.mpLabel() },
         selectedIndex = sizeOptions.indexOf(mp),
         title = "画质",
@@ -362,7 +361,7 @@ private fun Settings(mode: String) {
             val seconds = listOf(4.0, 8.0, 12.0)
             val now = f.optDouble("seconds")
             val options = if (seconds.contains(now)) seconds else seconds + now
-            OverlayDropdownPreference(
+            H3DropdownPreference(
                 items = listOf("跟随参考视频") + options.map { "${it.toInt()} 秒" },
                 selectedIndex = if (f.optBoolean("follow")) 0 else options.indexOf(now) + 1,
                 title = "时长",
@@ -371,7 +370,7 @@ private fun Settings(mode: String) {
                 },
             )
         }
-        OverlayDropdownPreference(
+        H3DropdownPreference(
             items = listOf("预览草稿", "完整成片"),
             selectedIndex = if (f.optBoolean("draft")) 0 else 1,
             title = "生成方式",

@@ -3,7 +3,6 @@ package com.h3.studio
 import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Album1
 import top.yukonga.miuix.kmp.icon.symbol.BottomSplitScreen1
@@ -30,25 +29,24 @@ enum class ThemeSeed(val label: String, val color: Color?) {
 
 @Composable
 internal fun AppearanceScreen() {
-    val backdrop = rememberPageBackdrop()
     val supportsPrediction = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
-    SecondaryPage(AppPage.Appearance.title, backdrop = backdrop) {
+    SecondaryPage(AppPage.Appearance.title) {
         section("主题", "theme") {
-            GlassDropdownPreference(
+            H3DropdownPreference(
                 title = "深色模式",
                 startAction = { PreferenceIcon(MiuixIcons.Symbol.DisplayBrightness.toImageVector()) },
                 items = ThemeMode.entries.map { it.label }, selectedIndex = Store.themeMode.ordinal,
-                onSelectedIndexChange = { Store.updateThemeMode(ThemeMode.entries[it]) }, backdrop = backdrop,
+                onSelectedIndexChange = { Store.updateThemeMode(ThemeMode.entries[it]) },
             )
         }
         section("底栏与材质", "material") {
-            GlassDropdownPreference(
+            H3DropdownPreference(
                 title = "悬浮底栏样式", summary = "关闭后使用通栏导航",
                 startAction = { PreferenceIcon(MiuixIcons.Symbol.BottomSplitScreen1.toImageVector()) },
                 items = BottomBarStyle.entries.map { it.label }, selectedIndex = Store.bottomBarStyle.ordinal,
-                onSelectedIndexChange = { Store.updateBottomBarStyle(BottomBarStyle.entries[it]) }, backdrop = backdrop,
+                onSelectedIndexChange = { Store.updateBottomBarStyle(BottomBarStyle.entries[it]) },
             )
-            GlassDropdownPreference(
+            H3DropdownPreference(
                 title = "背景模糊", summary = when (Store.blurMode) {
                     BackgroundBlur.Off -> "顶栏、底栏与弹层使用纯色"
                     BackgroundBlur.Gaussian -> "顶栏、底栏与弹层均匀磨砂"
@@ -56,7 +54,7 @@ internal fun AppearanceScreen() {
                 },
                 startAction = { PreferenceIcon(MiuixIcons.Symbol.Wallpaper.toImageVector()) },
                 items = BackgroundBlur.entries.map { it.label }, selectedIndex = Store.blurMode.ordinal,
-                onSelectedIndexChange = { Store.updateBlurMode(BackgroundBlur.entries[it]) }, backdrop = backdrop,
+                onSelectedIndexChange = { Store.updateBlurMode(BackgroundBlur.entries[it]) },
             )
         }
         section("返回手势", "gestures") {
@@ -80,10 +78,10 @@ internal fun AppearanceScreen() {
                 checked = Store.monetEnabled, onCheckedChange = Store::updateMonet,
             )
             if (Store.monetEnabled) {
-                GlassDropdownPreference(
+                H3DropdownPreference(
                     title = "主题色", startAction = { PreferenceIcon(MiuixIcons.Symbol.Theme.toImageVector()) },
                     items = ThemeSeed.entries.map { it.label }, selectedIndex = Store.themeSeed.ordinal,
-                    onSelectedIndexChange = { Store.updateThemeSeed(ThemeSeed.entries[it]) }, backdrop = backdrop,
+                    onSelectedIndexChange = { Store.updateThemeSeed(ThemeSeed.entries[it]) },
                 )
             }
         }

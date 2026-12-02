@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -148,13 +149,15 @@ fun SecondaryPage(
             ) else TopAppBar(title = title, expandable = !compact, scrollBehavior = behavior, navigationIcon = backButton, actions = actions)
         },
     ) { padding ->
-        LazyColumn(
-            state = state,
-            modifier = Modifier.fillMaxSize().recordBackdrop(backdrop).scrollEndHaptic().overScrollVertical()
-                .nestedScroll(behavior.nestedScrollConnection),
-            contentPadding = PaddingValues(top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 24.dp),
-            overscrollEffect = null,
-            content = content,
-        )
+        CompositionLocalProvider(LocalMenuBackdrop provides backdrop) {
+            LazyColumn(
+                state = state,
+                modifier = Modifier.fillMaxSize().recordBackdrop(backdrop).scrollEndHaptic().overScrollVertical()
+                    .nestedScroll(behavior.nestedScrollConnection),
+                contentPadding = PaddingValues(top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 24.dp),
+                overscrollEffect = null,
+                content = content,
+            )
+        }
     }
 }

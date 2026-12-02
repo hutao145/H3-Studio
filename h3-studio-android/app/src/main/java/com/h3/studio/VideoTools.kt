@@ -19,7 +19,6 @@ import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.CheckboxLocation
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
-import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -50,7 +49,7 @@ private fun ToolAction(title: String, enabled: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun ToolChoice(title: String, options: List<String>, index: Int, change: (Int) -> Unit) {
-    OverlayDropdownPreference(title = title, items = options, selectedIndex = index, onSelectedIndexChange = change)
+    H3DropdownPreference(title = title, items = options, selectedIndex = index, onSelectedIndexChange = change)
 }
 
 @Composable
