@@ -12,7 +12,9 @@ import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Close1
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.CheckboxLocation
@@ -113,7 +115,9 @@ internal fun VideoJoinScreen() {
     var speed by rememberSaveable { mutableIntStateOf(0) }
     val speeds = listOf("1.0x", "0.75x", "0.5x")
     var revision by remember { mutableIntStateOf(0) }
-    var projects by remember(Store.server, kind) { mutableStateOf<List<String>>(emptyList()) }
+    var showProjectPicker by rememberSaveable(Store.server, kind) { mutableStateOf(false) }
+    var projectRetry by remember { mutableIntStateOf(0) }
+    var projects by remember(Store.server, kind) { mutableStateOf<List<NamedChoice>>(emptyList()) }
     var project by rememberSaveable(Store.server, kind) { mutableStateOf("") }
     var projectError by remember(Store.server, kind) { mutableStateOf<String?>(null) }
     var loadingProjects by remember(Store.server, kind) { mutableStateOf(true) }
@@ -122,14 +126,17 @@ internal fun VideoJoinScreen() {
     var clipError by remember(Store.server, kind, project, variant) { mutableStateOf<String?>(null) }
     var excluded by rememberSaveable(Store.server, kind, project, variant) { mutableStateOf(arrayListOf<String>()) }
     var order by rememberSaveable(Store.server, kind, project, variant) { mutableStateOf(arrayListOf<String>()) }
-    LaunchedEffect(Store.server, kind, revision) {
+    LaunchedEffect(Store.server, kind, revision, projectRetry) {
         loadingProjects = true
         projectError = null
         try {
-            projects = Store.api.get("/amiaomiao_h3/clip_bin/projects", "videos_only" to 1, "asset_kind" to kind).cards("projects").map { it.getString("name") }
-            if (project !in projects) project = Store.form("video").optString("project").takeIf { it in projects } ?: projects.firstOrNull().orEmpty()
+            projects = Store.api.get("/amiaomiao_h3/clip_bin/projects", "videos_only" to 1, "asset_kind" to kind).videoProjectChoices()
+            if (projects.none { it.name == project }) {
+                val preferred = Store.form("video").optString("project")
+                project = (projects.find { it.name == preferred } ?: projects.firstOrNull())?.name.orEmpty()
+            }
         } catch (cancelled: CancellationException) { throw cancelled }
-        catch (failure: Exception) { projectError = failure.message }
+        catch (failure: Exception) { projectError = failure.localizedMessage ?: "读取项目失败" }
         finally { loadingProjects = false }
     }
     LaunchedEffect(Store.server, project, kind, variant, revision) {
@@ -164,9 +171,11 @@ internal fun VideoJoinScreen() {
     }) {
         section("生成片段库", "join-project") {
             ToolChoice("片段类型", listOf("双采", "单采"), if (kind == "dual") 0 else 1) { kind = if (it == 0) "dual" else "single"; variant = 0 }
-            if (projects.isNotEmpty()) ToolChoice("项目", projects, projects.indexOf(project).coerceAtLeast(0)) { project = projects[it] }
-            else if (projectError == null) Text(if (loadingProjects) "正在读取项目…" else "该类型暂无已归档视频", modifier = Modifier.padding(16.dp))
-            projectError?.let { Text(it, modifier = Modifier.padding(16.dp), color = MiuixTheme.colorScheme.error) }
+            ArrowPreference(
+                title = "项目",
+                summary = projectError ?: project.ifEmpty { if (loadingProjects) "正在读取项目…" else "该类型暂无已归档视频" },
+                onClick = { showProjectPicker = true },
+            )
             val settings = listOfNotNull(variants[variant].substringBefore('（').takeIf { kind == "dual" }, joinModeLabels[joinMode], speeds[speed])
             FoldoutPreference("拼接设置", summary = settings.joinToString(" · ")) {
                 if (kind == "dual") ToolChoice("采样版本", variants, variant) { variant = it }
@@ -191,11 +200,36 @@ internal fun VideoJoinScreen() {
                 )
             }
         }
-        item { ToolAction("拼接成片（${included.size} 段）", included.isNotEmpty() && project in projects && !loadingClips && !loadingProjects && projectError == null && clipError == null) {
+        item { ToolAction("拼接成片（${included.size} 段）", included.isNotEmpty() && projects.any { it.name == project } && !loadingClips && !loadingProjects && projectError == null && clipError == null) {
             submit(JSONObject().put("project_name", project).put("asset_kind", kind).put("variant_policy", variants[variant])
                 .put("join_mode", joinModes[joinMode]).put("clip_order", included.joinToString(","))
                 .put("exclude_clips", excluded.joinToString(",")).put("playback_speed", speeds[speed]))
         } }
+    }
+    OverlayBottomSheet(
+        show = showProjectPicker,
+        title = "选择项目",
+        onDismissRequest = { showProjectPicker = false },
+        endAction = {
+            IconButton(onClick = { showProjectPicker = false }, minHeight = 48.dp, minWidth = 48.dp) {
+                Icon(MiuixIcons.Symbol.Close1.toImageVector(), contentDescription = "关闭", modifier = Modifier.size(20.dp))
+            }
+        },
+    ) {
+        NamePicker(
+            choices = projects,
+            selected = project,
+            searchLabel = "搜索项目名称",
+            emptyText = "该类型暂无已归档视频",
+            onChoose = { name ->
+                project = name
+                showProjectPicker = false
+            },
+            modifier = Modifier.fillMaxWidth().height(ProjectPickerHeight),
+            loading = loadingProjects,
+            error = projectError,
+            onRetry = { projectRetry++ },
+        )
     }
 }
 

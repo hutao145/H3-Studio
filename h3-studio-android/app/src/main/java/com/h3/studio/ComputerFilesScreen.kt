@@ -12,6 +12,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -21,6 +22,7 @@ import org.json.JSONObject
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.Close1
 import top.yukonga.miuix.kmp.icon.symbol.Folder
 import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
@@ -155,7 +157,7 @@ fun ComputerFilesScreen(page: ComputerFilesPage) {
                 }
             }
             if (!page.forCut) Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(Modifier.weight(1f).clickable { picker = "library" }.padding(vertical = 4.dp)) {
+                Column(Modifier.weight(1f).clickable(enabled = !Store.uploading) { picker = "library" }.padding(vertical = 4.dp)) {
                     Text("存入素材库", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                     Text(project.ifBlank { "选择素材库" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -178,9 +180,14 @@ fun ComputerFilesScreen(page: ComputerFilesPage) {
     }
     OverlayBottomSheet(show = picker.isNotEmpty(), onDismissRequest = { picker = "" }) {
         if (picker == "locations") ComputerLocations(roots, directory?.path ?: path, ::navigate)
-        else if (picker == "library") Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp)) {
-            LibraryPicker(scope)
-            TextButton(text = "完成", onClick = { picker = "" }, modifier = Modifier.fillMaxWidth())
+        else if (picker == "library") Column(Modifier.fillMaxWidth().height((LocalConfiguration.current.screenHeightDp - 160).coerceAtLeast(240).dp)) {
+            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("存入素材库", style = MiuixTheme.textStyles.title3, modifier = Modifier.weight(1f).padding(start = 8.dp))
+                IconButton(onClick = { picker = "" }, minWidth = 48.dp, minHeight = 48.dp) {
+                    Icon(MiuixIcons.Symbol.Close1.toImageVector(), contentDescription = "关闭", modifier = Modifier.size(20.dp))
+                }
+            }
+            LibraryDirectory(scope = scope, onDone = { picker = "" })
         }
     }
 }

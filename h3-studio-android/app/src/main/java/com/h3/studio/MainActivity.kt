@@ -135,7 +135,9 @@ fun App(initialPage: AppPage = AppPage.Main) {
     if (sheetOpen) SideEffect { sheetMounted = true }
     // Keep the page available to the glass until the closing animation has finished.
     val sheetBackdrop = if (sheetOpen || sheetMounted) rememberPageBackdrop() else null
-    CompositionLocalProvider(LocalNavigator provides navigator) {
+    val librarySessionOpen = sheetOpen || sheetMounted || !sheetsAllowed
+    val libraries = remember(Store.server, Store.libraryVersion, librarySessionOpen) { LibrarySession() }
+    CompositionLocalProvider(LocalNavigator provides navigator, LocalLibrarySession provides libraries) {
         Scaffold(snackbarHost = { SnackbarHost(snackbar, modifier = Modifier.padding(bottom = 150.dp)) }) {
             H3NavHost(navigator, Modifier.fillMaxSize().recordBackdrop(sheetBackdrop)) {
                 entry<AppPage> { screen ->

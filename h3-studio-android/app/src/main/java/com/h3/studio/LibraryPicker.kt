@@ -1,119 +1,143 @@
 package com.h3.studio
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Add
 import top.yukonga.miuix.kmp.icon.symbol.Computer
 import top.yukonga.miuix.kmp.icon.symbol.Folder
 import top.yukonga.miuix.kmp.icon.symbol.Phone
-import top.yukonga.miuix.kmp.symbol.toImageVector
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-@Composable
-fun LibraryPicker(scope: String, allowCreate: Boolean = true, inlineCreate: Boolean = false, onProjectsRead: () -> Unit = {}) {
-    var projects by remember(scope) { mutableStateOf<List<JSONObject>>(emptyList()) }
-    var loading by remember(scope) { mutableStateOf(true) }
-    var creating by remember(scope) { mutableStateOf(false) }
-    var name by rememberSaveable(scope) { mutableStateOf("") }
-    var newLibrary by rememberSaveable(scope) { mutableStateOf(false) }
-    var error by remember(scope) { mutableStateOf<String?>(null) }
-    var revision by remember { mutableStateOf(0) }
-    val coroutineScope = rememberCoroutineScope()
-    val selected = Store.libraryProject(scope)
-    LaunchedEffect(scope, Store.server, Store.libraryVersion, revision) {
-        loading = true
+internal class LibrarySession {
+    private val directories = mutableMapOf<String, LibraryIndex>()
+    val contents = mutableStateMapOf<Library, LibraryContents>()
+
+    fun directory(scope: String): LibraryIndex = directories.getOrPut(scope) { LibraryIndex(scope) }
+}
+
+internal val LocalLibrarySession = staticCompositionLocalOf { LibrarySession() }
+
+internal class LibraryIndex(private val scope: String) {
+    var choices by mutableStateOf<List<NamedChoice>?>(null)
+        private set
+    var error by mutableStateOf<String?>(null)
+        private set
+    private val lock = Mutex()
+
+    // The source row and the directory can both be on screen during a sheet transition.
+    suspend fun load(retry: Boolean = false) = lock.withLock {
+        if (choices != null || (error != null && !retry)) return@withLock
         error = null
         try {
-            projects = Store.api.get("/amiaomiao_h3/lvm/projects", "scope" to scope).cards("projects")
-            if (projects.none { it.getString("name") == Store.libraryProject(scope) }) {
-                Store.selectLibrary(scope, projects.firstOrNull()?.getString("name").orEmpty())
+            val projects = Store.api.get("/amiaomiao_h3/lvm/projects", "scope" to scope).cards("projects")
+            val entries = projects.map { project ->
+                val count = when (scope) {
+                    "segments" -> "${project.optInt("segments")} 个片段"
+                    "uploads" -> "${project.optInt("videos")} 个视频"
+                    "audio" -> "${project.optInt("references")} 条音频"
+                    else -> "${project.optInt("references")} 张图片"
+                }
+                NamedChoice(project.getString("name"), count)
             }
-        } catch (cancelled: CancellationException) { throw cancelled }
-        catch (failure: Exception) { error = failure.message }
-        finally { loading = false }
+            val selected = Store.libraryProject(scope)
+            if (entries.none { it.name == selected }) {
+                val first = entries.firstOrNull()?.name.orEmpty()
+                if (first != selected) Store.selectLibrary(scope, first)
+            }
+            choices = entries
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            error = failure.message ?: "读取素材库失败"
+        }
+    }
+}
+
+@Composable
+internal fun LibraryPicker(scope: String, onProjectsRead: () -> Unit = {}) {
+    val directory = LocalLibrarySession.current.directory(scope)
+    LaunchedEffect(directory) {
+        directory.load()
         onProjectsRead()
     }
-    val countKey = when (scope) { "segments" -> "segments"; "uploads" -> "videos"; else -> "references" }
-    val names = remember(projects, countKey) { projects.map { "${it.getString("name")} · ${it.optInt(countKey)}" } }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        OverlayDropdownPreference(
-            modifier = Modifier.weight(1f),
-            items = names.ifEmpty { listOf(selected.ifBlank { if (loading) "读取中…" else "暂无素材库" }) },
-            selectedIndex = projects.indexOfFirst { it.getString("name") == selected }.coerceAtLeast(0),
-            title = if (scope == "segments") "片段库" else "素材库",
-            enabled = projects.isNotEmpty() && !loading && !Store.uploading,
-            onSelectedIndexChange = { index -> Store.selectLibrary(scope, projects[index].getString("name")) },
-        )
-        if (allowCreate && inlineCreate) IconButton(onClick = { newLibrary = !newLibrary }, enabled = !creating) {
-            Icon(MiuixIcons.Symbol.Add.toImageVector(), contentDescription = "新建素材库")
-        }
+    val selected = Store.libraryProject(scope)
+    val current = remember(directory.choices, selected) { directory.choices?.find { it.name == selected } }
+    val detail = when {
+        directory.error != null -> "读取失败"
+        current != null -> "${current.name} · ${current.summary}"
+        selected.isNotBlank() -> selected
+        directory.choices == null -> "读取中…"
+        else -> if (scope == "segments") "暂无片段库" else "选择或新建"
     }
-    if (allowCreate) {
-        if (!inlineCreate) TextButton(
-            text = if (newLibrary) "取消新建" else "新建素材库",
-            onClick = { newLibrary = !newLibrary },
-            enabled = !creating,
-            modifier = Modifier.padding(vertical = 4.dp),
-        )
-        AnimatedVisibility(
-            visible = newLibrary,
-            enter = expandVertically(tween(UiTransitionMillis, easing = UiEasing)) + fadeIn(tween(UiFadeMillis)),
-            exit = shrinkVertically(tween(UiTransitionMillis, easing = UiEasing)) + fadeOut(tween(UiFadeMillis)),
-        ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextField(value = name, onValueChange = { name = it }, label = "新素材库名称", singleLine = true, modifier = Modifier.weight(1f))
-        TextButton(text = if (creating) "创建中…" else "新建", enabled = name.isNotBlank() && !loading && !creating && !Store.uploading, onClick = {
+    ArrowPreference(
+        title = if (scope == "segments") "片段库" else "素材库",
+        endActions = {
+            Text(detail, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        },
+        enabled = !Store.uploading,
+        onClick = { Ui.open("library-picker:$scope") },
+    )
+}
+
+@Composable
+internal fun LibraryDirectory(scope: String, onDone: () -> Unit) {
+    val directory = LocalLibrarySession.current.directory(scope)
+    val jobs = rememberCoroutineScope()
+    var creating by remember(directory) { mutableStateOf(false) }
+    var createError by remember(directory) { mutableStateOf<String?>(null) }
+    LaunchedEffect(directory) { directory.load() }
+    fun choose(name: String) {
+        Store.selectLibrary(scope, name)
+        onDone()
+    }
+    NamePicker(
+        choices = directory.choices.orEmpty(), selected = Store.libraryProject(scope),
+        searchLabel = if (scope == "segments") "搜索片段库名称" else "搜索或输入新库名",
+        emptyText = if (scope == "segments") "暂无片段库" else "暂无素材库",
+        loading = directory.choices == null && directory.error == null,
+        error = createError ?: directory.error,
+        onRetry = if (directory.error != null) ({ jobs.launch { directory.load(retry = true) } }) else null,
+        onChoose = ::choose,
+        onCreate = if (scope == "segments" || directory.error != null) null else ({ name ->
             creating = true
-            error = null
-            coroutineScope.launch {
+            createError = null
+            jobs.launch {
                 try {
-                    val created = Store.api.post("/amiaomiao_h3/lvm/project", JSONObject().put("scope", scope).put("project", name.trim()))
-                    Store.selectLibrary(scope, created.getString("name"))
-                    name = ""
-                    newLibrary = false
+                    val result = Store.api.post("/amiaomiao_h3/lvm/project", JSONObject().put("scope", scope).put("project", name))
+                    choose(result.getString("name"))
                     Store.libraryVersion++
-                } catch (cancelled: CancellationException) { throw cancelled }
-                catch (failure: Exception) { error = failure.message }
-                finally { creating = false }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    createError = failure.message ?: "创建素材库失败"
+                } finally {
+                    creating = false
+                }
             }
-        })
-        }
-        }
-    }
-    error?.let {
-        Text(it, color = MiuixTheme.colorScheme.error, modifier = Modifier.padding(vertical = 8.dp))
-        TextButton(text = "重试", onClick = { revision++ })
-    }
+        }),
+        creating = creating,
+    )
 }
 
 @Composable

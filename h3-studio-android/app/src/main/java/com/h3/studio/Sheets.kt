@@ -17,7 +17,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -26,16 +25,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -51,8 +48,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEventInfo
@@ -78,8 +73,6 @@ import top.yukonga.miuix.kmp.glass.glassBottomSheetSurface
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
-import top.yukonga.miuix.kmp.preference.RadioButtonLocation
-import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -104,11 +97,18 @@ object Ui {
 }
 
 private data class SheetPage(val route: String, val depth: Int)
-private data class VideoProject(val name: String, val clips: Int)
+
+internal val ProjectPickerHeight = 480.dp
+
+internal fun JSONObject.videoProjectChoices() = cards("projects").map {
+    NamedChoice(it.getString("name"), "${it.optInt("clips")} 个片段")
+}
 
 private val TITLES = mapOf(
     "source:image" to "添加图片", "source:video" to "添加视频", "source:any" to "添加素材",
     "library:image" to "图片素材库", "library:video" to "视频素材库",
+    "library-picker:image" to "选择图片素材库", "library-picker:audio" to "选择音频素材库",
+    "library-picker:segments" to "选择片段库", "library-picker:uploads" to "选择视频素材库",
     "project" to "视频项目", "clips" to "选择片段", "tokens" to "引用素材",
     "clear" to "清空描述？", "refs" to "角色图片", "stop" to "停止当前生成？",
     "source:audio" to "添加音频", "library:audio" to "音频素材库",
@@ -118,7 +118,7 @@ private val TITLES = mapOf(
 @Composable
 fun Sheets(backdrop: LayerBackdrop?, onDismissFinished: () -> Unit) {
     var shown by remember { mutableStateOf(SheetPage("", 0)) }
-    val projectsByServer = remember { mutableStateMapOf<String, List<VideoProject>>() }
+    val projectsByServer = remember { mutableStateMapOf<String, List<NamedChoice>>() }
     val sheet = Ui.sheet
     val sheetHeight = (LocalConfiguration.current.screenHeightDp - 160).coerceAtLeast(240).dp
     if (sheet != null) shown = SheetPage(sheet, Ui.depth)
@@ -159,7 +159,9 @@ fun Sheets(backdrop: LayerBackdrop?, onDismissFinished: () -> Unit) {
         ) { page ->
             val shown = page.route
             pages.SaveableStateProvider(shown) {
-            val library = shown.startsWith("library:")
+            val libraryPicker = shown.startsWith("library-picker:")
+            if (libraryPicker) DisposableEffect(shown) { onDispose { pages.removeState(shown) } }
+            val library = shown.startsWith("library:") || libraryPicker
             Column(if (library) Modifier.height(sheetHeight) else Modifier.heightIn(max = sheetHeight)) {
                 Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (page.depth > 1) IconButton(onClick = { Ui.back() }, minHeight = 48.dp, minWidth = 48.dp) {
@@ -197,6 +199,7 @@ fun Sheets(backdrop: LayerBackdrop?, onDismissFinished: () -> Unit) {
                 shown == "library:image" -> ReferenceLibrary("image")
                 shown == "library:audio" -> ReferenceLibrary("audio")
                 shown == "library:video" -> VideoLibrary()
+                libraryPicker -> LibraryDirectory(scope = shown.substringAfter(':'), onDone = { if (Ui.sheet == shown) Ui.back() })
                 shown == "project" -> Projects(projectsByServer)
                 shown == "clips" -> Clips()
                 shown == "browse-clips" -> Clips(browse = true)
@@ -252,20 +255,22 @@ fun Thumb(url: String?, name: String, selected: Boolean = false, enabled: Boolea
 }
 
 @Composable
-private fun Projects(projectsByServer: SnapshotStateMap<String, List<VideoProject>>) {
+private fun Projects(projectsByServer: SnapshotStateMap<String, List<NamedChoice>>) {
     val server = Store.server
     val projects = projectsByServer[server]
     val currentProject = Store.form().optString("project")
-    var name by remember(server) { mutableStateOf("") }
+    val choices = remember(projects, currentProject) {
+        if (projects != null && currentProject.isNotBlank() && projects.none { it.name == currentProject }) {
+            listOf(NamedChoice(currentProject)) + projects
+        } else projects.orEmpty()
+    }
     var failure by remember(server) { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
     LaunchedEffect(server, retry) {
         failure = null
         try {
             val response = Store.api.get("/amiaomiao_h3/clip_bin/projects", "asset_kind" to "stage_dual")
-            projectsByServer[server] = withContext(Dispatchers.Default) {
-                response.cards("projects").map { VideoProject(it.getString("name"), it.optInt("clips")) }
-            }
+            projectsByServer[server] = withContext(Dispatchers.Default) { response.videoProjectChoices() }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (e: Exception) {
@@ -279,34 +284,18 @@ private fun Projects(projectsByServer: SnapshotStateMap<String, List<VideoProjec
         Store.launch { Store.loadClips() }
         Ui.close()
     }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextField(value = name, onValueChange = { name = it }, label = "新项目名称", singleLine = true, modifier = Modifier.weight(1f))
-        TextButton(text = "使用", enabled = name.isNotBlank(), onClick = { choose(name.trim()) })
-    }
-    LazyColumn(Modifier.fillMaxWidth().height(420.dp).selectableGroup(), contentPadding = PaddingValues(top = 8.dp)) {
-        val error = failure
-        if (error != null) {
-            item { ArrowPreference(title = "读取失败，点按重试", summary = error, onClick = { retry++ }) }
-        } else if (projects.isNullOrEmpty()) {
-            item {
-                Text(
-                    if (projects == null) "正在读取项目…" else "暂无项目",
-                    modifier = Modifier.padding(16.dp), color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            }
-        }
-        items(projects.orEmpty(), key = { it.name }) { project ->
-            val isCurrent = project.name == currentProject
-            RadioButtonPreference(
-                title = project.name,
-                summary = "${project.clips} 个片段",
-                selected = isCurrent,
-                modifier = Modifier.semantics { selected = isCurrent },
-                radioButtonLocation = RadioButtonLocation.End,
-                onClick = { choose(project.name) },
-            )
-        }
-    }
+    NamePicker(
+        choices = choices,
+        selected = currentProject,
+        searchLabel = "搜索或输入新项目名",
+        emptyText = "暂无项目",
+        onChoose = ::choose,
+        modifier = Modifier.fillMaxWidth().height(ProjectPickerHeight),
+        loading = projects == null && failure == null,
+        error = failure,
+        onRetry = { retry++ },
+        onCreate = ::choose,
+    )
 }
 
 @Composable

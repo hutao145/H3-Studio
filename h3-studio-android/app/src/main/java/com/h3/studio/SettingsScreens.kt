@@ -123,7 +123,7 @@ fun LazyListScope.helpPage() {
         BasicComponent(title = "高级参数与 LoRA", summary = "从创作页进入高级设置，按随机种子、画面、采样与接续分组调整。设置即时保存。")
     }
     section("素材与作品", "media-help") {
-        BasicComponent(title = "添加素材", summary = "先选素材库，或点新建素材库；随后从手机或电脑导入。视频素材库区分原始上传视频和裁切片段。")
+        BasicComponent(title = "添加素材", summary = "点素材库名称可搜索或新建库，再从手机或电脑导入。视频可按已裁切片段或已导入视频查找。")
         BasicComponent(title = "移除作品", summary = "点作品的更多 → 从作品页移除，只隐藏本机展示，不删除电脑原文件。已移除页可恢复最近历史中仍存在的作品。")
     }
 }

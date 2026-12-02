@@ -5,55 +5,73 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import java.io.Serializable
 import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-private data class Library(val source: String, val project: String)
-private data class LibraryContents(val library: Library, val entries: List<JSONObject>)
+internal data class Library(val source: String, val project: String) : Serializable
+internal data class LibraryContents(val library: Library, val entries: List<JSONObject>)
+
+private class LibraryItem(val index: Int, val record: JSONObject, source: String) {
+    private val names = when (source) {
+        "segments", "uploads" -> listOf(record.optString("original_name"), record.optString("label"), record.optString("tag"))
+            .filter { it.isNotEmpty() }.ifEmpty { listOf("视频 ${record.optInt("segment_id")}") }
+        else -> listOf(record.optString("label"), record.optString("filename")).filter { it.isNotEmpty() }
+    }
+    val name = names.firstOrNull().orEmpty()
+    fun matches(keyword: String) = names.any { it.contains(keyword, ignoreCase = true) }
+}
 
 @Composable
 internal fun ReferenceLibrary(kind: String) {
     val project = Store.libraryProject(kind)
     var projectsRead by remember(kind, Store.server) { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
-    val added = remember(project, Store.libraryVersion) { mutableStateMapOf<Int, Boolean>() }
+    var added by key(Store.server, kind, project, Store.libraryVersion) {
+        rememberSaveable { mutableStateOf(intArrayOf()) }
+    }
     LibraryGrid(Library(kind, project), columns = 3, projectsRead = projectsRead, header = {
-        LibraryPicker(kind, inlineCreate = true) { projectsRead = true }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(text = "添加素材", onClick = { Ui.open("source:$kind") })
-            TextButton(text = if (saving) "正在保存…" else "存入当前参考", enabled = project.isNotBlank() && !saving && !Store.uploading, onClick = {
-                val entries = Store.form().cards(if (kind == "image") "images" else "audios").filter { !it.optBoolean("skip") }
-                saving = true
-                Store.launch {
-                    try {
-                        Store.appendLibrary(kind, project, entries)
-                        Store.message = "已存入「$project」"
-                    } finally { saving = false }
-                }
-            })
-        }
-    }) { index, ref, enabled ->
-        val name = ref.optString("label").ifEmpty { ref.optString("filename") }
-        val selected = enabled && added[index] == true
-        val cover = remember(ref) { if (kind == "image") Store.api.thumb(ref) else null }
-        Thumb(cover, if (selected) "已添加" else name, selected, enabled = enabled && !selected) {
-            val card = ref.copy().put("name", name)
+        LibraryPicker(kind) { projectsRead = true }
+    }, actions = {
+        TextButton(text = "添加素材", onClick = { Ui.open("source:$kind") })
+        TextButton(text = if (saving) "正在保存…" else "存入当前参考", enabled = project.isNotBlank() && !saving && !Store.uploading, onClick = {
+            val entries = Store.form().cards(if (kind == "image") "images" else "audios").filter { !it.optBoolean("skip") }
+            saving = true
+            Store.launch {
+                try {
+                    Store.appendLibrary(kind, project, entries)
+                    Store.message = "已存入「$project」"
+                } finally { saving = false }
+            }
+        })
+    }) { item, enabled ->
+        val selected = enabled && item.index in added
+        val cover = remember(item.record) { if (kind == "image") Store.api.thumb(item.record) else null }
+        Thumb(cover, if (selected) "已添加" else item.name, selected, enabled = enabled && !selected) {
+            val card = item.record.copy().put("name", item.name)
             if (kind == "image") Store.addImages(Store.mode, listOf(card)) else Store.addAudio(Store.mode, card)
-            added[index] = true
+            added += item.index
         }
     }
 }
@@ -67,16 +85,14 @@ internal fun VideoLibrary() {
     LibraryGrid(Library(source, project), columns = 2, projectsRead = projectsRead, header = {
         OverlayDropdownPreference(items = listOf("已裁切片段", "已导入视频"), selectedIndex = sources.indexOf(source), title = "来源",
             onSelectedIndexChange = { Store.videoLibrarySource = sources[it] })
-        LibraryPicker(source, allowCreate = source == "uploads", inlineCreate = true) { projectsRead = true }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(text = "导入视频", onClick = { Ui.open("source:video") })
-            TextButton(text = "刷新", onClick = { Store.libraryVersion++ })
-        }
-    }) { _, record, enabled ->
+        LibraryPicker(source) { projectsRead = true }
+    }, actions = {
+        TextButton(text = "导入视频", onClick = { Ui.open("source:video") })
+        TextButton(text = "刷新", onClick = { Store.libraryVersion++ })
+    }) { item, enabled ->
+        val record = item.record
         val cover = record.optString("cover_url").ifEmpty { record.optString("thumbnail_url") }
-        val name = record.optString("original_name").ifEmpty { record.optString("label") }
-            .ifEmpty { record.optString("tag") }.ifEmpty { "视频 ${record.optInt("segment_id")}" }
-        Thumb(cover.takeIf { it.isNotEmpty() }?.let { Store.api.absolute(it) }, name, enabled = enabled) {
+        Thumb(cover.takeIf { it.isNotEmpty() }?.let { Store.api.absolute(it) }, item.name, enabled = enabled) {
             if (record.optBoolean("missing_file")) { Store.message = "原视频已不在电脑上，请重新导入"; return@Thumb }
             Store.addVideo(Store.mode, Store.videoCard(record, project, source))
             Store.message = "已选用视频"
@@ -91,21 +107,25 @@ private fun LibraryGrid(
     columns: Int,
     projectsRead: Boolean,
     header: @Composable () -> Unit,
-    tile: @Composable (Int, JSONObject, Boolean) -> Unit,
-) {
+    actions: @Composable () -> Unit,
+    tile: @Composable (LibraryItem, Boolean) -> Unit,
+) = key(Store.server) {
     val version = Store.libraryVersion
-    val server = Store.server
-    val cache = remember(server, version) { mutableStateMapOf<Library, LibraryContents>() }
-    var previous by remember(server) { mutableStateOf<LibraryContents?>(null) }
+    val cache = LocalLibrarySession.current.contents
+    var lastLibrary by rememberSaveable { mutableStateOf<Library?>(null) }
+    var previous by remember { mutableStateOf(lastLibrary?.let { cache[it] }) }
+    var query by rememberSaveable { mutableStateOf<String?>(null) }
     var failure by remember(target, version) { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
     val grid = rememberLazyGridState()
-    LaunchedEffect(server, target, version, retry) {
+    LaunchedEffect(target, version, retry) {
+        if (lastLibrary != target) query = null
         if (target.project.isBlank()) return@LaunchedEffect
         failure = null
         try {
             val contents = cache[target] ?: LibraryContents(target, loadLibrary(target)).also { cache[target] = it }
-            if (previous?.library != target) grid.requestScrollToItem(0)
+            if (lastLibrary != null && lastLibrary != target) grid.requestScrollToItem(0)
+            lastLibrary = target
             previous = contents
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (e: Exception) { failure = e.message ?: "读取素材库失败" }
@@ -113,28 +133,59 @@ private fun LibraryGrid(
     val current = cache[target]
     val pending = current == null && failure == null && (target.project.isNotBlank() || !projectsRead)
     val shown = current ?: previous.takeIf { pending }
+    val activeQuery = query.takeIf { lastLibrary == target }
+    // 切库时旧缩略图保留原来的筛选，直到新库读好。
+    val shownQuery = if (shown != null && shown.library != target) remember(shown) { query } else activeQuery
+    val keyword = shownQuery.orEmpty().trim()
+    val items = remember(shown) {
+        shown?.entries?.mapIndexed { index, record -> LibraryItem(index, record, shown.library.source) }.orEmpty()
+    }
+    val matches = remember(items, keyword) { if (keyword.isEmpty()) items else items.filter { it.matches(keyword) } }
+    fun changeQuery(next: String?) {
+        if (next.orEmpty().trim() != query.orEmpty().trim()) grid.requestScrollToItem(0)
+        query = next
+    }
     val opacity = animateFloatAsState(if (pending) 0.72f else 1f, tween(140), label = "library-content")
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val headerLimit = maxHeight * 0.65f
         Column(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxWidth().heightIn(max = headerLimit).verticalScroll(rememberScrollState())) { header() }
+            Column(Modifier.fillMaxWidth().heightIn(max = headerLimit).verticalScroll(rememberScrollState())) {
+                header()
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (activeQuery == null) {
+                        actions()
+                        Spacer(Modifier.weight(1f))
+                    } else {
+                        PickerSearchField(query = activeQuery, onQueryChange = { changeQuery(it) },
+                            label = if (target.source == "segments") "搜索名称或标签" else "搜索素材名称", modifier = Modifier.weight(1f))
+                    }
+                    IconButton(onClick = { changeQuery(if (activeQuery == null) "" else null) }, enabled = current != null) {
+                        Icon(if (activeQuery == null) MiuixIcons.Symbol.Search.toImageVector() else MiuixIcons.Symbol.Close1.toImageVector(),
+                            contentDescription = if (activeQuery == null) "搜索素材" else "收起搜索", modifier = Modifier.size(22.dp))
+                    }
+                }
+            }
             Box(Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp)) {
                 when {
                     failure != null -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(failure.orEmpty(), color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                         TextButton(text = "重试", onClick = { retry++ })
                     }
-                    shown != null && shown.entries.isNotEmpty() -> LazyVerticalGrid(
+                    shown != null && matches.isNotEmpty() -> LazyVerticalGrid(
                         columns = GridCells.Fixed(columns), state = grid,
                         modifier = Modifier.fillMaxSize().graphicsLayer { alpha = opacity.value },
                         contentPadding = PaddingValues(bottom = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        itemsIndexed(shown.entries, key = { index, _ -> "${shown.library.source}/${shown.library.project}/$index" }) { index, item ->
-                            tile(index, item, current != null)
+                        items(matches, key = { "${shown.library.source}/${shown.library.project}/${it.index}" }) { item ->
+                            tile(item, current != null)
                         }
                     }
                     pending -> InfiniteProgressIndicator(modifier = Modifier.align(Alignment.Center).size(24.dp))
+                    current != null && keyword.isNotEmpty() -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("没有匹配的素材", color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                        TextButton(text = "清除搜索", onClick = { changeQuery("") })
+                    }
                     else -> Text("这个素材库还没有素材", modifier = Modifier.align(Alignment.Center), color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                 }
             }
