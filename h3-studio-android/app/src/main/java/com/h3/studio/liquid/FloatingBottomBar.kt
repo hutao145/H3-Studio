@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
@@ -34,6 +33,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -48,6 +48,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -63,7 +64,9 @@ import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.ProgressiveBlur
 import top.yukonga.miuix.kmp.blur.blur
 import top.yukonga.miuix.kmp.blur.drawBackdrop
+import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.progressiveBlur
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.material.EdgeLightSource
 import top.yukonga.miuix.kmp.material.EdgePeak
 import top.yukonga.miuix.kmp.material.EdgeStroke
@@ -83,40 +86,38 @@ private val glassRim = EdgeStroke(
     peak = EdgePeak.Dual,
 )
 
+private fun Modifier.tabAction(isSelected: Boolean, activate: () -> Unit): Modifier =
+    semantics(mergeDescendants = true) {
+        selected = isSelected
+        role = Role.Tab
+        onClick {
+            activate()
+            true
+        }
+    }.onKeyEvent { event ->
+        val activationKey = event.key == Key.Enter || event.key == Key.NumPadEnter || event.key == Key.Spacebar
+        if (activationKey && event.type == KeyEventType.KeyUp) activate()
+        activationKey
+    }.focusable()
+
 @Composable
-private fun RowScope.FloatingBottomBarItem(
-    selected: Boolean,
-    highlighted: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit
+private fun TabRowContent(
+    modifier: Modifier,
+    tabsCount: Int,
+    color: (Int) -> Color,
+    tabModifier: (Int) -> Modifier,
+    content: @Composable ColumnScope.(Int) -> Unit,
 ) {
-    Column(
-        modifier
-            .semantics(mergeDescendants = true) {
-                this.selected = selected
-                role = Role.Tab
-                onClick {
-                    onClick()
-                    true
-                }
+    Row(modifier.height(64.dp).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        repeat(tabsCount) { index ->
+            Column(
+                Modifier.weight(1f).fillMaxHeight().defaultMinSize(minWidth = 76.dp).then(tabModifier(index)),
+                verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                CompositionLocalProvider(LocalContentColor provides color(index)) { content(index) }
             }
-            .onKeyEvent { event ->
-                val activationKey = event.key == Key.Enter ||
-                        event.key == Key.NumPadEnter || event.key == Key.Spacebar
-                if (activationKey) {
-                    if (event.type == KeyEventType.KeyUp) onClick()
-                    true
-                } else false
-            }
-            .focusable()
-            .fillMaxHeight()
-            .weight(1f),
-        verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        val color = if (highlighted) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface
-        CompositionLocalProvider(LocalContentColor provides color) { content() }
+        }
     }
 }
 
@@ -133,10 +134,11 @@ fun FloatingBottomBar(
     val isInDark = isInDarkTheme()
     val pillShape = remember { CircleShape }
     val accentColor = MiuixTheme.colorScheme.primary
+    val tabColor = MiuixTheme.colorScheme.onSurface
     val surfaceContainer = MiuixTheme.colorScheme.surfaceContainer
     val gradient = if (progressiveBackgroundBlur) ProgressiveBlur.Bottom else null
     val glassTint = surfaceContainer.copy(alpha = if (isInDark) 0.32f else 0.22f)
-    val selectionTint = accentColor.copy(alpha = if (isInDark) 0.19f else 0.09f)
+    val selectionTint = if (isInDark) Color.White else Color.Black
 
     val density = LocalDensity.current
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
@@ -215,8 +217,6 @@ fun FloatingBottomBar(
         )
     }
 
-    val lensIndex by remember(dampedDragAnimation) { derivedStateOf { dampedDragAnimation.value.roundToInt() } }
-
     LaunchedEffect(selectedIndex) {
         if (currentIndex != selectedIndex) {
             currentIndex = selectedIndex
@@ -238,9 +238,9 @@ fun FloatingBottomBar(
             InteractiveHighlight(
                 animationScope = animationScope,
                 position = { size, _ ->
+                    val center = with(density) { 4.dp.toPx() } + (dampedDragAnimation.value + 0.5f) * tabWidthPx
                     Offset(
-                        if (isLtr) (dampedDragAnimation.value + 0.5f) * tabWidthPx + panelOffset
-                        else size.width - (dampedDragAnimation.value + 0.5f) * tabWidthPx + panelOffset,
+                        if (isLtr) center else size.width - center,
                         size.height / 2f,
                     )
                 },
@@ -261,121 +261,127 @@ fun FloatingBottomBar(
             .then(dampedDragAnimation.modifier),
         contentAlignment = Alignment.CenterStart,
     ) {
+        val panel = Modifier.matchParentSize().dropShadow(
+            shape = pillShape,
+            shadow = Shadow(
+                radius = 8.dp,
+                offset = DpOffset(0.dp, 2.dp),
+                color = Color.Black,
+                alpha = if (isInDark) 0.22f else 0.09f,
+            ),
+        )
+        val indicator = Modifier.padding(horizontal = 4.dp).graphicsLayer {
+            val offset = dampedDragAnimation.value * tabWidthPx
+            translationX = if (isLtr) offset else -offset
+        }.height(56.dp).width(with(density) { tabWidthPx.toDp() })
+        val tabAction: (Int) -> Modifier = { index ->
+            Modifier.tabAction(isSelected = index == selectedIndex) { activateTab(index) }
+        }
+
+        if (backdrop == null) {
+            Box(panel.background(surfaceContainer, pillShape))
+            if (tabWidthPx > 0f) Box(indicator.background(accentColor.copy(alpha = 0.15f), pillShape))
+            TabRowContent(
+                modifier = Modifier.selectableGroup(),
+                tabsCount = tabsCount,
+                color = { if (it == selectedIndex) accentColor else tabColor },
+                tabModifier = tabAction,
+                content = content,
+            )
+            return@Box
+        }
+
+        val panelBackdrop = rememberLayerBackdrop()
+        val tabsBackdrop = rememberLayerBackdrop()
         Box(
-            Modifier.matchParentSize()
-                .dropShadow(
-                    shape = pillShape,
-                    shadow = Shadow(
-                        radius = 8.dp,
-                        offset = DpOffset(0.dp, 2.dp),
-                        color = Color.Black,
-                        alpha = if (isInDark) 0.22f else 0.09f,
-                    ),
+            panel.layerBackdrop(panelBackdrop)
+                .drawBackdrop(
+                    backdrop = backdrop,
+                    shape = { pillShape },
+                    effects = {
+                        padding = maxOf(padding, 40.dp.toPx())
+                        vibrancy()
+                        if (gradient != null) {
+                            progressiveBlur(6.dp.toPx(), gradient = gradient)
+                        } else {
+                            blur(4.dp.toPx())
+                        }
+                        lens(refractionHeight = 24.dp.toPx(), refractionAmount = 24.dp.toPx())
+                    },
+                    layerBlock = {
+                        val scale = 1f + 16.dp.toPx() / size.width.coerceAtLeast(1f) * dampedDragAnimation.pressProgress
+                        scaleX = scale
+                        scaleY = scale
+                    },
+                    onDrawSurface = { drawRect(glassTint) },
+                    progressiveGradient = gradient,
                 )
-                .then(
-                    if (backdrop != null) {
-                        Modifier.drawBackdrop(
-                            backdrop = backdrop,
-                            shape = { pillShape },
-                            effects = {
-                                padding = maxOf(padding, 40.dp.toPx())
-                                vibrancy()
-                                if (gradient != null) {
-                                    progressiveBlur(6.dp.toPx(), gradient = gradient)
-                                } else {
-                                    blur(4.dp.toPx())
-                                }
-                                lens(refractionHeight = 24.dp.toPx(), refractionAmount = 24.dp.toPx())
-                            },
-                            layerBlock = {
-                                val width = size.width.coerceAtLeast(1f)
-                                val s = lerp(1f, 1f + 16.dp.toPx() / width, dampedDragAnimation.pressProgress)
-                                scaleX = s
-                                scaleY = s
-                            },
-                            onDrawSurface = { drawRect(glassTint) },
-                            progressiveGradient = gradient,
-                        ).edgeStroke(shape = pillShape, stroke = glassRim, alpha = if (isInDark) 0.55f else 0.75f)
-                    } else {
-                        Modifier.background(surfaceContainer, pillShape)
-                    }
-                )
+                .edgeStroke(shape = pillShape, stroke = glassRim, alpha = if (isInDark) 0.55f else 0.75f)
                 .then(interactiveHighlight?.modifier ?: Modifier)
         )
-        if (tabWidthPx > 0f) {
-            val tabWidthDp = with(density) { tabWidthPx.toDp() }
-            if (backdrop != null) {
-                Box(
-                    Modifier
-                        .padding(horizontal = 4.dp)
-                        .graphicsLayer {
-                            val progressOffset = dampedDragAnimation.value * tabWidthPx
-                            translationX = if (isLtr) progressOffset else -progressOffset
-                        }
-                        .drawBackdrop(
-                            // Sample the page directly so the lens can pull detail from beyond the bar.
-                            backdrop = backdrop,
-                            shape = { pillShape },
-                            effects = {
-                                val progress = dampedDragAnimation.pressProgress
-                                padding = maxOf(padding, 24.dp.toPx())
-                                vibrancy()
-                                blur(2.dp.toPx())
-                                lens(
-                                    refractionHeight = lerp(9f, 16f, progress).dp.toPx(),
-                                    refractionAmount = lerp(10f, 22f, progress).dp.toPx(),
-                                    depthEffect = true,
-                                    chromaticAberration = 0.35f * progress,
-                                )
-                            },
-                            layerBlock = {
-                                scaleX = dampedDragAnimation.scaleX
-                                scaleY = dampedDragAnimation.scaleY
-                                val velocity = dampedDragAnimation.velocity / 10f
-                                scaleX /= 1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f)
-                                scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
-                            },
-                            onDrawSurface = {
-                                val progress = dampedDragAnimation.pressProgress
-                                drawRect(glassTint, alpha = lerp(0.9f, 0.55f, progress))
-                                drawRect(selectionTint, alpha = lerp(1f, 0.35f, progress))
-                            },
-                        )
-                        .edgeStroke(shape = pillShape, stroke = { glassRim }, alpha = {
-                            lerp(0.45f, 0.95f, dampedDragAnimation.pressProgress)
-                        })
-                        .innerShadow(shape = pillShape) {
-                            val progress = dampedDragAnimation.pressProgress
-                            if (progress == 0f) null else InnerShadow(
-                                radius = 5.dp * progress,
-                                color = Color.Black.copy(alpha = 0.09f),
-                                alpha = progress,
-                            )
-                        }
-                        .height(56.dp)
-                        .width(tabWidthDp)
-                )
-            } else {
-                Box(Modifier.padding(horizontal = 4.dp).graphicsLayer {
-                    translationX = dampedDragAnimation.value * tabWidthPx * if (isLtr) 1f else -1f
-                }.height(56.dp).width(tabWidthDp).background(accentColor.copy(alpha = 0.15f), pillShape))
-            }
-        }
-        Row(Modifier.selectableGroup().height(64.dp).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            repeat(tabsCount) { index ->
-                val optics = if (backdrop == null) Modifier else Modifier.graphicsLayer {
-                    val proximity = (1f - abs(dampedDragAnimation.value - index)).coerceIn(0f, 1f)
-                    val scale = 1f + 0.18f * proximity * dampedDragAnimation.pressProgress
+        TabRowContent(
+            modifier = Modifier.selectableGroup(),
+            tabsCount = tabsCount,
+            color = { tabColor },
+            tabModifier = tabAction,
+            content = content,
+        )
+        // Record the accent glyphs at the same anchors as the interactive row. The outer
+        // alpha hides this copy on screen while leaving its recorded pixels available to the lens.
+        TabRowContent(
+            modifier = Modifier.matchParentSize().clearAndSetSemantics {}.alpha(0f).layerBackdrop(tabsBackdrop),
+            tabsCount = tabsCount,
+            color = { accentColor },
+            tabModifier = {
+                Modifier.graphicsLayer {
+                    val scale = lerp(1f, 1.2f, dampedDragAnimation.pressProgress)
                     scaleX = scale
                     scaleY = scale
                 }
-                FloatingBottomBarItem(
-                    selected = index == selectedIndex,
-                    highlighted = index == (if (backdrop == null) selectedIndex else lensIndex),
-                    onClick = { activateTab(index) },
-                    modifier = Modifier.defaultMinSize(minWidth = 76.dp).then(optics),
-                ) { content(index) }
-            }
+            },
+            content = content,
+        )
+        if (tabWidthPx > 0f) {
+            // Reuse the finished bar material inside its bounds and the page beyond them.
+            // The lens refracts the accent glyphs together with that material at full resolution.
+            val material = rememberCombinedBackdrop(backdrop, panelBackdrop)
+            val lensBackdrop = rememberCombinedBackdrop(material, tabsBackdrop)
+            Box(
+                indicator.drawBackdrop(
+                    backdrop = lensBackdrop,
+                    shape = { pillShape },
+                    effects = {
+                        val progress = dampedDragAnimation.pressProgress
+                        lens(
+                            refractionHeight = lerp(6f, 10f, progress).dp.toPx(),
+                            refractionAmount = lerp(6f, 14f, progress).dp.toPx(),
+                            depthEffect = true,
+                            chromaticAberration = 0.5f,
+                        )
+                    },
+                    layerBlock = {
+                        val velocity = dampedDragAnimation.velocity / 10f
+                        scaleX = dampedDragAnimation.scaleX / (1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f))
+                        scaleY = dampedDragAnimation.scaleY * (1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f))
+                    },
+                    onDrawSurface = {
+                        val progress = dampedDragAnimation.pressProgress
+                        drawRect(selectionTint, alpha = 0.1f * (1f - progress))
+                        drawRect(Color.Black, alpha = 0.03f * progress)
+                    },
+                )
+                    .edgeStroke(shape = pillShape, stroke = { glassRim }, alpha = {
+                        lerp(0.45f, 0.95f, dampedDragAnimation.pressProgress)
+                    })
+                    .innerShadow(shape = pillShape) {
+                        val progress = dampedDragAnimation.pressProgress
+                        if (progress == 0f) null else InnerShadow(
+                            radius = 8.dp * progress,
+                            color = Color.Black.copy(alpha = 0.15f),
+                            alpha = progress,
+                        )
+                    }
+            )
         }
     }
 }
