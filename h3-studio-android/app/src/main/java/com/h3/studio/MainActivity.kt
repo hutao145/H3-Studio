@@ -61,7 +61,6 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.blur.BlurColors
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
@@ -232,12 +231,7 @@ private fun MainTabs() {
                         expandable = !compact,
                         scrollBehavior = behavior,
                         actions = {
-                            if (index == 1) TextButton(
-                                text = if (Store.refreshing) "刷新中…" else "刷新",
-                                enabled = !Store.refreshing,
-                                onClick = { Store.refresh() },
-                                modifier = Modifier.padding(end = 16.dp),
-                            )
+                            if (index == 1) ResultsRefreshAction()
                         },
                     )
                     if (index == 1) {

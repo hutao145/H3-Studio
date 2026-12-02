@@ -1,5 +1,6 @@
 package com.h3.studio
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -24,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -31,23 +33,68 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import kotlinx.coroutines.delay
 import org.json.JSONObject
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Image
 import top.yukonga.miuix.kmp.icon.symbol.Play
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+
+@Composable
+internal fun ResultsRefreshAction() {
+    val refreshing = Store.refreshing
+    val showProgress by produceState(false, refreshing) {
+        if (refreshing) delay(180)
+        value = refreshing
+    }
+    val tint = MiuixTheme.colorScheme.onSurface
+    IconButton(
+        onClick = Store::refresh,
+        enabled = !refreshing,
+        modifier = Modifier.size(48.dp).semantics {
+            role = Role.Button
+            contentDescription = "刷新作品"
+            if (refreshing) {
+                stateDescription = "正在刷新"
+                disabled()
+            }
+        },
+    ) {
+        Crossfade(targetState = showProgress, animationSpec = tween(UiFadeMillis), label = "results-refresh") { busy ->
+            Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+                if (busy) {
+                    InfiniteProgressIndicator(color = tint, size = 20.dp)
+                } else {
+                    Icon(
+                        MiuixIcons.Symbol.Refresh.toImageVector(), contentDescription = null,
+                        tint = tint, modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        }
+    }
+}
 
 @Composable
 fun ResultsPage(modifier: Modifier, bottomBarHeight: Dp) {

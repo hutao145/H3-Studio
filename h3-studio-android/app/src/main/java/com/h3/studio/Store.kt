@@ -131,6 +131,7 @@ object Store {
         private set
     var submissionError by mutableStateOf<String?>(null)
     var refreshing by mutableStateOf(false)
+        private set
     var runningId by mutableStateOf<String?>(null)
     var running by mutableStateOf(0)
     var pending by mutableStateOf<List<String>>(emptyList())
@@ -601,9 +602,17 @@ object Store {
         if (current == server && mode == target && form(target).optString("project") == project) clips = data.cards("clips")
     }
 
-    fun refresh() = launch {
+    fun refresh() {
+        if (refreshing) return
         refreshing = true
-        try { refreshResults(); if (mode != "image") loadClips() } finally { refreshing = false }
+        launch {
+            try {
+                refreshResults()
+                if (mode != "image") loadClips()
+            } finally {
+                refreshing = false
+            }
+        }
     }
 
     fun clipOutput(clip: JSONObject, id: String = clip.getString("clip_id")) = Output(
