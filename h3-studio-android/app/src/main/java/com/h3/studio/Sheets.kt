@@ -70,6 +70,7 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.icon.symbol.Close1
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.glassBottomSheetSurface
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -112,7 +113,7 @@ private val TITLES = mapOf(
     "project" to "视频项目", "clips" to "选择片段", "tokens" to "引用素材",
     "clear" to "清空描述？", "refs" to "角色图片", "stop" to "停止当前生成？",
     "source:audio" to "添加音频", "library:audio" to "音频素材库",
-    "browse-clips" to "项目片段", "submission-error" to "提交失败", "output-actions" to "作品操作",
+    "result-projects" to "选择项目", "browse-clips" to "项目片段", "submission-error" to "提交失败", "output-actions" to "作品操作",
 )
 
 @Composable
@@ -134,7 +135,8 @@ fun Sheets(backdrop: LayerBackdrop?, onDismissFinished: () -> Unit) {
         uploadProject = Store.libraryProject(if (kind == "video") "uploads" else kind)
         Ui.close()
     }
-    val menuBackdrop = rememberPageBackdrop()
+    // The sheet draws its own rounded surface; a backdrop fill would square off its corners.
+    val menuBackdrop = if (Store.blurMode == BackgroundBlur.Off) null else rememberLayerBackdrop()
     OverlayBottomSheet(
         show = sheet != null,
         modifier = Modifier.recordBackdrop(menuBackdrop),
@@ -165,7 +167,8 @@ fun Sheets(backdrop: LayerBackdrop?, onDismissFinished: () -> Unit) {
                 val libraryPicker = shown.startsWith("library-picker:")
                 if (libraryPicker) DisposableEffect(shown) { onDispose { pages.removeState(shown) } }
                 val library = shown.startsWith("library:") || libraryPicker
-                Column(if (library) Modifier.height(sheetHeight) else Modifier.heightIn(max = sheetHeight)) {
+                val fixedHeight = library || shown == "browse-clips" || shown == "result-projects"
+                Column(if (fixedHeight) Modifier.height(sheetHeight) else Modifier.heightIn(max = sheetHeight)) {
                     Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (page.depth > 1) IconButton(onClick = { Ui.back() }, minHeight = 48.dp, minWidth = 48.dp) {
                             Icon(MiuixIcons.Symbol.Back.toImageVector(), contentDescription = "返回上一级", modifier = Modifier.size(22.dp))
@@ -181,7 +184,7 @@ fun Sheets(backdrop: LayerBackdrop?, onDismissFinished: () -> Unit) {
                         }
                     }
                     val bodyModifier = when {
-                        library -> Modifier.weight(1f)
+                        fixedHeight -> Modifier.weight(1f)
                         shown == "project" -> Modifier.weight(1f, fill = false).padding(bottom = 16.dp)
                         else -> Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)
                     }
@@ -205,7 +208,8 @@ fun Sheets(backdrop: LayerBackdrop?, onDismissFinished: () -> Unit) {
                     libraryPicker -> LibraryDirectory(scope = shown.substringAfter(':'), onDone = { if (Ui.sheet == shown) Ui.back() })
                     shown == "project" -> Projects(projectsByServer)
                     shown == "clips" -> Clips()
-                    shown == "browse-clips" -> Clips(browse = true)
+                    shown == "browse-clips" -> ResultsProjectClips()
+                    shown == "result-projects" -> ResultsProjectPicker()
                     shown == "output-actions" -> OutputActions()
                     shown == "tokens" -> Tokens()
                     shown == "clear" -> Confirm("清空") { Store.edit { put("prompt", "") } }
@@ -303,55 +307,28 @@ private fun Projects(projectsByServer: SnapshotStateMap<String, List<NamedChoice
 }
 
 @Composable
-private fun Clips(browse: Boolean = false) {
-    val navigator = LocalNavigator.current
+private fun Clips() {
     var loading by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) { Store.request { try { Store.loadClips() } finally { loading = false } } }
-    val f = Store.form()
-    val refine = f.optString("action") == "refine"
+    val refine = Store.form().optString("action") == "refine"
     val available = Store.clips.filter { clip ->
-        browse || if (refine) clip.optString("stage_revision").isNotEmpty() &&
+        if (refine) clip.optString("stage_revision").isNotEmpty() &&
             clip.optJSONObject("variants")?.optJSONObject("一采")?.optBoolean("has_latent") == true
         else clip.optString("clip_stage") == "dual"
     }
-    if (!browse && !refine) ArrowPreference(title = "跟随最新成片", onClick = {
+    if (!refine) ArrowPreference(title = "跟随最新成片", onClick = {
         Store.edit { put("selection", "latest") }; Ui.close()
     })
     if (available.isEmpty()) Text(if (loading) "正在加载…" else "暂无可选片段", color = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.padding(24.dp))
     Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
         available.forEach { clip ->
-            val canRefine = clip.optString("stage_revision").isNotEmpty() &&
-                clip.optJSONObject("variants")?.optJSONObject("一采")?.optBoolean("has_latent") == true
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 6.dp).clickable {
-                if (browse) { if (clip.optBoolean("has_video")) navigator.media(Store.clipOutput(clip)) }
-                else {
-                    Store.edit {
+            ProjectClipRow(clip, onClick = {
+                Store.edit {
                     if (refine) put("refine", clip.optString("clip_id")).put("revision", clip.optString("stage_revision"))
                     else put("selection", clip.optString("clip_id"))
-                    }
-                    Ui.close()
                 }
-            }) {
-                AsyncImage(
-                    model = Store.api.absolute(clip.optString("thumbnail_url")),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.height(64.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)),
-                )
-                Column(Modifier.padding(start = 12.dp)) {
-                    Text(clipName(clip), style = MiuixTheme.textStyles.title4)
-                    Text(
-                        (if (clip.optString("clip_stage") == "draft") "预览草稿" else "成片") + " · " + clip.optString("created_at"),
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                }
-            }
-            if (browse) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (clip.optBoolean("has_video")) TextButton(text = "保存", onClick = { Store.save(Store.clipOutput(clip)) })
-                if (clip.optString("clip_stage") == "dual") TextButton(text = "接续", onClick = { Store.useClip(clip, false) })
-                if (canRefine) TextButton(text = "提升画质", onClick = { Store.useClip(clip, true) })
-            }
+                Ui.close()
+            })
         }
     }
 }

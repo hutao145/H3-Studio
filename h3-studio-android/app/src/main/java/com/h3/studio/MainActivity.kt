@@ -136,7 +136,14 @@ fun App(initialPage: AppPage = AppPage.Main) {
     val sheetBackdrop = if (sheetOpen || sheetMounted) rememberPageBackdrop() else null
     val librarySessionOpen = sheetOpen || sheetMounted || !sheetsAllowed
     val libraries = remember(Store.server, Store.libraryVersion, librarySessionOpen) { LibrarySession() }
-    CompositionLocalProvider(LocalNavigator provides navigator, LocalLibrarySession provides libraries) {
+    val resultProjects = remember(Store.server) {
+        ResultsProjectSession(Store.form(if (Store.mode == "image") "video" else Store.mode).optString("project"))
+    }
+    CompositionLocalProvider(
+        LocalNavigator provides navigator,
+        LocalLibrarySession provides libraries,
+        LocalResultsProjects provides resultProjects,
+    ) {
         Scaffold(snackbarHost = { SnackbarHost(snackbar, modifier = Modifier.padding(bottom = 150.dp)) }) {
             H3NavHost(navigator, Modifier.fillMaxSize().recordBackdrop(sheetBackdrop)) {
                 entry<AppPage> { screen ->

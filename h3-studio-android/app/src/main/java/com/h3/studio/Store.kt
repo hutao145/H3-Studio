@@ -623,11 +623,17 @@ object Store {
     )
 
     fun useClip(clip: JSONObject, refine: Boolean) {
-        edit {
+        val target = if (mode == "image") "video" else mode
+        edit(target) {
+            put("project", clip.getString("project_name"))
             put("action", if (refine) "refine" else "continue")
             put("selection", clip.getString("clip_id"))
             put("refine", if (refine) clip.getString("clip_id") else "")
             put("revision", if (refine) clip.getString("stage_revision") else "")
+        }
+        if (target != mode) switchMode(target) else {
+            clips = emptyList()
+            launch { loadClips() }
         }
         tab = 0
         Ui.close()

@@ -63,6 +63,7 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 @Composable
 internal fun ResultsRefreshAction() {
+    val projects = LocalResultsProjects.current
     val refreshing = Store.refreshing
     val showProgress by produceState(false, refreshing) {
         if (refreshing) delay(180)
@@ -70,7 +71,7 @@ internal fun ResultsRefreshAction() {
     }
     val tint = MiuixTheme.colorScheme.onSurface
     IconButton(
-        onClick = Store::refresh,
+        onClick = { Store.refresh(); projects.refresh() },
         enabled = !refreshing,
         modifier = Modifier.size(48.dp).semantics {
             role = Role.Button
@@ -128,12 +129,8 @@ fun ResultsPage(modifier: Modifier, bottomBarHeight: Dp) {
                 }
             }
         }
-        if (Store.mode != "image") {
-            item(key = "project-clips", span = { GridItemSpan(maxLineSpan) }) {
-                Panel(insideMargin = PaddingValues(0.dp)) {
-                    ArrowPreference(title = Store.form().optString("project"), summary = "${Store.clips.size} 个项目片段", onClick = { Ui.open("browse-clips") })
-                }
-            }
+        item(key = "project-clips", span = { GridItemSpan(maxLineSpan) }) {
+            Panel(insideMargin = PaddingValues(0.dp)) { ResultsProjectEntry() }
         }
         item(key = "filter", span = { GridItemSpan(maxLineSpan) }) {
             Column {

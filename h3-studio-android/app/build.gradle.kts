@@ -11,8 +11,8 @@ android {
         applicationId = "com.h3.studio"
         minSdk = 33
         targetSdk = 37
-        versionCode = 21
-        versionName = "0.116"
+        versionCode = 22
+        versionName = "0.117"
     }
 
     buildTypes {
