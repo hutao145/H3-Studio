@@ -4,6 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
@@ -21,23 +24,32 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 fun LazyListScope.section(title: String?, key: String, content: @Composable ColumnScope.() -> Unit) {
@@ -51,6 +63,39 @@ fun LazyListScope.section(title: String?, key: String, content: @Composable Colu
             )
         }
     }
+}
+
+@Composable
+internal fun PreferenceIcon(icon: ImageVector, enabled: Boolean = true) {
+    val colors = MiuixTheme.colorScheme
+    Icon(icon, contentDescription = null, modifier = Modifier.padding(end = 8.dp).size(24.dp),
+        tint = if (enabled) colors.onSurface else colors.disabledOnSecondaryVariant)
+}
+
+@Composable
+internal fun FoldoutPreference(
+    title: String,
+    summary: String? = null,
+    startAction: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val angle = animateFloatAsState(if (expanded) 90f else 0f, tween(UiTransitionMillis, easing = UiEasing), label = "foldout-chevron")
+    BasicComponent(
+        title = title, summary = summary, startAction = startAction,
+        modifier = Modifier.semantics { stateDescription = if (expanded) "已展开" else "已收起" },
+        onClick = { expanded = !expanded },
+        endActions = {
+            Icon(MiuixIcons.Symbol.ChevronForward.toImageVector(), contentDescription = null,
+                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = angle.value })
+        },
+    )
+    AnimatedVisibility(
+        visible = expanded,
+        enter = expandVertically(tween(UiTransitionMillis, easing = UiEasing), expandFrom = Alignment.Top),
+        exit = shrinkVertically(tween(UiTransitionMillis, easing = UiEasing), shrinkTowards = Alignment.Top),
+    ) { Column(content = content) }
 }
 
 @Composable

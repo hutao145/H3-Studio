@@ -1,5 +1,5 @@
 ﻿param(
-    [Parameter(Position = 0)][string]$Command = 'run',
+    [Parameter(Position = 0)][string]$Command = 'build',
     [Parameter(Position = 1)][string]$Arg = '',
     [Parameter(Position = 2, ValueFromRemainingArguments = $true)][string[]]$ExtraArgs = @()
 )
@@ -37,7 +37,18 @@ function Device {
 switch ($Command) {
     'pair'    { & $adb pair $Arg $ExtraArgs[0] }
     'connect' { & $adb connect $Arg; & $adb devices }
-    'build'   { Build }
+    'build' {
+        $apk = Build
+        Write-Output $apk
+        $serial = & $adb -d get-serialno 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "APK 已保存，跳过 USB 安装（$serial）"
+            exit 0
+        }
+        & $adb -s $serial install -r $apk
+        if ($LASTEXITCODE -ne 0) { throw 'APK 已保存，但 USB 覆盖安装失败' }
+        Write-Host "已通过 USB 覆盖安装到 $serial"
+    }
     'start'   { Device; & $adb shell am start -n "$pkg/.MainActivity" | Out-Null }
     'preview' {
         Push-Location (Join-Path $root 'app')

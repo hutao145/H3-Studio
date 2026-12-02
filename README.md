@@ -1,6 +1,6 @@
 # H3 创作工作区
 
-Miuix 风格的 ComfyUI Android 客户端，当前版本 `0.13`。
+Miuix 风格的 ComfyUI Android 客户端，当前版本 `0.110`。
 
 - `h3-studio-android/`：App 源码、内置工作流、Gradle Wrapper 和开发说明。
 - `build.ps1`：本机构建入口，调用 Android 项目的 `dev.ps1 build`。

@@ -15,7 +15,7 @@ Compose + Miuix 的 ComfyUI 手机客户端，包名 `com.h3.studio`，minSdk 33
 | 命令 | 作用 |
 |---|---|
 | `.\dev.ps1 run` | 编译、装到手机、启动，同时复制到 `D:\ctrl\下载\H3创作.apk` |
-| `.\dev.ps1 build` | 只编译并复制 APK；日志为 `debug\build.log` |
+| `.\dev.ps1 build` | 编译并复制 APK，有一台已授权 USB 手机时自动覆盖安装。日志在 `debug\build.log` |
 | `.\dev.ps1 start` | 打开手机上已安装的 App，不重新编译或安装 |
 | `.\dev.ps1 preview` | 使用 Android CLI 渲染图片、视频、动作迁移、作品、设置和深色 Compose 预览 |
 | `.\dev.ps1 crash` | 读取手机上的崩溃堆栈 |
@@ -25,10 +25,8 @@ Compose + Miuix 的 ComfyUI 手机客户端，包名 `com.h3.studio`，minSdk 33
 | `.\dev.ps1 net IP:端口` | 从手机测试能否连到电脑 ComfyUI |
 | `.\dev.ps1 pair IP:端口 配对码` / `connect IP:端口` | 无线调试配对与连接 |
 
-- 改完代码必须 `run`，再 `shot` 看实际界面；闪退先 `crash` 拿堆栈再改，不靠猜。
-- 手机没连上时，请用户在“开发者选项 → 无线调试”给出配对码和端口。
-- 用户不需要生成测试，不提交 ComfyUI 任务。
-- 手机未连接时先交付编译后的 APK 与 Compose 预览，并明确未做真机操作；不要把静态预览说成真机验证。
+- 默认由开发者写代码，用 `dev.ps1 build` 编译并交付 APK。连接一台已授权 USB 手机时自动覆盖安装，由用户打开 App 测试。
+- 用户明确要求协助定位时，只检查当次涉及的页面或控件。
 
 ## 设计
 

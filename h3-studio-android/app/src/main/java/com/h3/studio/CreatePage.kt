@@ -161,6 +161,11 @@ fun LazyListScope.createPage(mode: String) {
             }
         }
     }
+    if (mode == "video") section("视频工具", "video-tools") {
+        val navigator = LocalNavigator.current
+        ArrowPreference(title = "视频裁切", onClick = { navigator.open(AppPage.VideoCut) })
+        ArrowPreference(title = "长视频拼接", onClick = { navigator.open(AppPage.VideoJoin) })
+    }
     if (!refine) {
         if (motion) item(key = "motion") { MotionAssets(mode) }
         item(key = "prompt") { PromptCard(mode) }

@@ -413,6 +413,11 @@ object Store {
                     if (generation != connectionGeneration) return@launch
                     when (json.optString("type")) {
                         "progress" -> progress = data!!.getDouble("value").toFloat() / data.getDouble("max").toFloat()
+                        "executed" -> data?.optJSONObject("output")?.cards("h3v3_cut")?.firstOrNull()?.let { cut ->
+                            libraryVersion++
+                            message = listOf("已裁切 ${cut.optInt("segments")} 段，存入「${cut.optString("project")}」", cut.optString("warning"))
+                                .filter { it.isNotBlank() }.joinToString("\n")
+                        }
                         "execution_start" -> { progress = null; Store.launch { refreshResults() } }
                         "status", "execution_success", "execution_error", "execution_interrupted" -> Store.launch { refreshResults() }
                         "executing" -> if (data?.isNull("node") == true) {
@@ -467,6 +472,7 @@ object Store {
             val types = graph.keys().asSequence().map { graph.getJSONObject(it).optString("class_type") }.toSet()
             val kind = promptInfo?.optJSONObject(3)?.optJSONObject("h3_phone")?.optString("mode")?.takeIf { it.isNotEmpty() }
                 ?: when {
+                    CUT_NODE in types || JOIN_NODE in types -> "video"
                     "PH3ImageConditioning" in types -> "image"
                     graph.has("6152") && graph.has("6201") -> "motion"
                     "AmiaomiaoH3_MiniMaxClipStagePicker" in types -> "video"
@@ -474,6 +480,13 @@ object Store {
             } ?: continue
             if (kind !in MODES) continue
             val outputsJson = job.optJSONObject("outputs") ?: JSONObject()
+            if (JOIN_NODE in types) {
+                for (nodeId in outputsJson.keys()) {
+                    for (film in outputsJson.getJSONObject(nodeId).cards("h3v3_film")) {
+                        items += kind to Output(id, filename = film.getString("filename"), subfolder = film.getString("subfolder"), video = true, stage = "拼接成片")
+                    }
+                }
+            }
             val seen = mutableSetOf<String>()
             for (record in outputsJson.optJSONObject("50")?.cards("h3_clip_v2").orEmpty()) {
                 val project = record.getString("project")
@@ -520,6 +533,15 @@ object Store {
             outputs = items
             syncError = null
         }
+    }
+
+    suspend fun submitVideoTool(nodeType: String, inputs: JSONObject) {
+        val graph = JSONObject().put("1", JSONObject().put("class_type", nodeType).put("inputs", inputs))
+        api.post("/prompt", JSONObject().put("prompt", graph).put("client_id", clientId)
+            .put("extra_data", JSONObject().put("h3_phone", JSONObject().put("mode", "video"))))
+        message = if (nodeType == CUT_NODE) "裁切任务已加入队列" else "拼接任务已加入队列"
+        tab = 1
+        launch { refreshResults() }
     }
 
     suspend fun loadClips() {
@@ -581,6 +603,16 @@ object Store {
         return name to body
     }
 
+    private suspend fun uploadToInput(name: String, body: RequestBody, folder: String) = api.upload(
+        "/upload/image", mapOf("type" to "input", "subfolder" to folder), "image", name, body,
+    )
+
+    suspend fun uploadCutSource(uri: Uri): CutSource {
+        val (name, body) = withContext(Dispatchers.IO) { fileOf(uri) }
+        val file = uploadToInput(name, body, "h3-phone/cut")
+        return CutSource(listOf(file.optString("subfolder"), file.getString("name")).filter(String::isNotBlank).joinToString("/"))
+    }
+
     fun uploadFiles(uris: List<Uri>, kind: String, target: String, project: String) {
         if (uris.isEmpty()) return
         if (project.isBlank()) { message = "请先选择或新建素材库"; return }
@@ -597,7 +629,7 @@ object Store {
                         videoLibrarySource = "uploads"
                         libraryVersion++
                     } else {
-                        val result = api.upload("/upload/image", mapOf("type" to "input", "subfolder" to "amiaomiao-h3-refs/$kind/$project"), "image", name, body)
+                        val result = uploadToInput(name, body, "amiaomiao-h3-refs/$kind/$project")
                         val card = JSONObject().put("filename", result.getString("name")).put("subfolder", result.optString("subfolder"))
                             .put("type", result.optString("type", "input")).put("name", name).put("label", name)
                         addReferences(target, kind, listOf(card))

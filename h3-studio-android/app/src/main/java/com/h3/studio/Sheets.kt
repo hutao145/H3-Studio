@@ -17,6 +17,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -25,36 +26,42 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.key
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import coil.compose.AsyncImage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -64,12 +71,13 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Folder
 import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.icon.symbol.Close1
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
+import top.yukonga.miuix.kmp.preference.RadioButtonLocation
+import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -94,11 +102,11 @@ object Ui {
 }
 
 private data class SheetPage(val route: String, val depth: Int)
+private data class VideoProject(val name: String, val clips: Int)
 
 private val TITLES = mapOf(
     "source:image" to "添加图片", "source:video" to "添加视频", "source:any" to "添加素材",
     "library:image" to "图片素材库", "library:video" to "视频素材库",
-    "computer:image" to "电脑图片", "computer:video" to "电脑视频", "computer:audio" to "电脑音频",
     "project" to "视频项目", "clips" to "选择片段", "tokens" to "引用素材",
     "clear" to "清空描述？", "refs" to "角色图片", "stop" to "停止当前生成？",
     "source:audio" to "添加音频", "library:audio" to "音频素材库",
@@ -108,6 +116,7 @@ private val TITLES = mapOf(
 @Composable
 fun Sheets() {
     var shown by remember { mutableStateOf(SheetPage("", 0)) }
+    val projectsByServer = remember { mutableStateMapOf<String, List<VideoProject>>() }
     val sheet = Ui.sheet
     val sheetHeight = (LocalConfiguration.current.screenHeightDp - 160).coerceAtLeast(240).dp
     if (sheet != null) shown = SheetPage(sheet, Ui.depth)
@@ -116,7 +125,7 @@ fun Sheets() {
     var uploadMode by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("image") }
     var uploadProject by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     val images = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { Store.uploadFiles(it, "image", uploadMode, uploadProject) }
-    val video = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) Store.uploadFiles(listOf(uri), "video", uploadMode, uploadProject) }
+    val pickVideo = rememberPhoneVideoPicker { uri -> Store.uploadFiles(listOf(uri), "video", uploadMode, uploadProject) }
     val audio = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { Store.uploadFiles(it, "audio", uploadMode, uploadProject) }
     fun prepareUpload(kind: String) {
         uploadMode = Store.mode
@@ -146,7 +155,8 @@ fun Sheets() {
         ) { page ->
             val shown = page.route
             pages.SaveableStateProvider(shown) {
-            Column(Modifier.heightIn(max = sheetHeight)) {
+            val library = shown.startsWith("library:")
+            Column(if (library) Modifier.height(sheetHeight) else Modifier.heightIn(max = sheetHeight)) {
                 Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (page.depth > 1) IconButton(onClick = { Ui.back() }, minHeight = 48.dp, minWidth = 48.dp) {
                         Icon(MiuixIcons.Symbol.Back.toImageVector(), contentDescription = "返回上一级", modifier = Modifier.size(22.dp))
@@ -161,13 +171,18 @@ fun Sheets() {
                         Icon(MiuixIcons.Symbol.Close1.toImageVector(), contentDescription = "关闭", modifier = Modifier.size(20.dp))
                     }
                 }
-                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+                val bodyModifier = when {
+                    library -> Modifier.weight(1f)
+                    shown == "project" -> Modifier.weight(1f, fill = false).padding(bottom = 16.dp)
+                    else -> Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)
+                }
+                Column(bodyModifier) {
             when {
                 shown == "source:image" -> MediaSources("image") {
                     prepareUpload("image"); images.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 }
                 shown == "source:video" -> MediaSources("video") {
-                    prepareUpload("video"); video.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                    prepareUpload("video"); pickVideo()
                 }
                 shown == "source:any" -> Sources(
                     "图片" to { Ui.open("source:image") },
@@ -178,8 +193,7 @@ fun Sheets() {
                 shown == "library:image" -> ReferenceLibrary("image")
                 shown == "library:audio" -> ReferenceLibrary("audio")
                 shown == "library:video" -> VideoLibrary()
-                shown.startsWith("computer:") -> ComputerFiles(shown.substringAfter(':'))
-                shown == "project" -> Projects()
+                shown == "project" -> Projects(projectsByServer)
                 shown == "clips" -> Clips()
                 shown == "browse-clips" -> Clips(browse = true)
                 shown == "output-actions" -> OutputActions()
@@ -219,8 +233,8 @@ private fun Confirm(action: String, onConfirm: () -> Unit) {
 }
 
 @Composable
-fun Thumb(url: String?, name: String, selected: Boolean = false, onClick: () -> Unit) {
-    Column(Modifier.clickable(onClick = onClick)) {
+fun Thumb(url: String?, name: String, selected: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+    Column(Modifier.clickable(enabled = enabled, onClick = onClick)) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp))
                 .background(MiuixTheme.colorScheme.surfaceContainerHigh)
@@ -234,227 +248,30 @@ fun Thumb(url: String?, name: String, selected: Boolean = false, onClick: () -> 
 }
 
 @Composable
-private fun ReferenceLibrary(kind: String) {
-    LibraryPicker(kind)
-    val project = Store.libraryProject(kind)
-    var refs by remember(project) { mutableStateOf<List<JSONObject>>(emptyList()) }
-    var loading by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var saving by remember { mutableStateOf(false) }
-    val added = remember(project) { mutableStateMapOf<Int, Boolean>() }
-    LaunchedEffect(project, Store.libraryVersion) {
-        refs = emptyList()
-        added.clear()
-        error = null
-        if (project.isNotBlank()) {
-            loading = true
-            try { refs = Store.api.get("/amiaomiao_h3/lvm/ref_presets", "kind" to kind, "project" to project).cards("references") }
-            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-            catch (failure: Exception) { error = failure.message }
-            finally { loading = false }
-        }
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton(text = "添加素材", onClick = { Ui.open("source:$kind") })
-        TextButton(text = if (saving) "正在保存…" else "存入当前参考", enabled = project.isNotBlank() && !saving && !Store.uploading, onClick = {
-            val entries = Store.form().cards(if (kind == "image") "images" else "audios").filter { !it.optBoolean("skip") }
-            saving = true
-            Store.launch {
-                try {
-                    Store.appendLibrary(kind, project, entries)
-                    Store.message = "已存入「$project」"
-                } finally { saving = false }
-            }
-        })
-    }
-    if (error != null || refs.isEmpty()) Text(error ?: if (loading) "正在加载…" else "这个素材库还没有素材", modifier = Modifier.padding(24.dp), color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(3),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.heightIn(max = 340.dp).padding(top = 8.dp),
-    ) {
-        itemsIndexed(refs) { index, ref ->
-            Thumb(if (kind == "image") Store.api.thumb(ref) else null, if (added[index] == true) "已添加" else ref.optString("label").ifEmpty { ref.optString("filename") }, added[index] == true) {
-                if (added[index] != true) {
-                    added[index] = true
-                    val card = ref.copy().put("name", ref.optString("label").ifEmpty { ref.optString("filename") })
-                    if (kind == "image") Store.addImages(Store.mode, listOf(card)) else Store.addAudio(Store.mode, card)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun VideoLibrary() {
-    val sources = listOf("segments" to "已裁切片段", "uploads" to "已导入视频")
-    val source = Store.videoLibrarySource
-    OverlayDropdownPreference(items = sources.map { it.second }, selectedIndex = sources.indexOfFirst { it.first == source }, title = "来源", onSelectedIndexChange = { Store.videoLibrarySource = sources[it].first })
-    key(source) { LibraryPicker(source, allowCreate = source == "uploads") }
-    val project = Store.libraryProject(source)
-    var records by remember(source, project) { mutableStateOf<List<JSONObject>>(emptyList()) }
-    var loading by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(source, project, Store.libraryVersion) {
-        records = emptyList()
-        error = null
-        if (project.isNotBlank()) {
-            loading = true
-            try { records = Store.api.get("/amiaomiao_h3/lvm/$source", "project" to project).cards(if (source == "uploads") "videos" else "segments") }
-            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-            catch (failure: Exception) { error = failure.message }
-            finally { loading = false }
-        }
-    }
-    Row {
-        TextButton(text = "导入视频", onClick = { Ui.open("source:video") })
-        TextButton(text = "刷新", onClick = { Store.libraryVersion++ })
-    }
-    if (error != null || records.isEmpty()) Text(error ?: if (loading) "正在加载…" else "这个素材库还没有视频", modifier = Modifier.padding(24.dp), color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(2),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.heightIn(max = 340.dp).padding(top = 8.dp),
-    ) {
-        itemsIndexed(records) { _, record ->
-            val cover = record.optString("cover_url").ifEmpty { record.optString("thumbnail_url") }
-            val name = listOf("original_name", "label", "tag").map { record.optString(it) }.firstOrNull { it.isNotEmpty() } ?: "视频 ${record.optInt("segment_id")}"
-            Thumb(cover.takeIf { it.isNotEmpty() }?.let { Store.api.absolute(it) }, name) {
-                if (record.optBoolean("missing_file")) { Store.message = "原视频已不在电脑上，请重新导入"; return@Thumb }
-                Store.addVideo(Store.mode, Store.videoCard(record, project, source))
-                Store.message = "已选用视频"
-                Ui.close()
-            }
-        }
-    }
-}
-
-@Composable
-private fun ComputerFiles(kind: String) {
-    var locations by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
-    var path by remember { mutableStateOf(Store.lastFolder(kind)) }
-    var listing by remember { mutableStateOf<JSONObject?>(null) }
-    val selected = remember { mutableStateMapOf<String, Boolean>() }
-    var importing by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
-    var address by remember { mutableStateOf(path) }
-    var loading by remember { mutableStateOf(false) }
-    var offset by remember { mutableStateOf(0) }
-    var entries by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
-    var ready by remember { mutableStateOf(kind == "image") }
-    var error by remember { mutableStateOf<String?>(null) }
-    val scope = if (kind == "video") "uploads" else kind
-    LibraryPicker(scope)
-    LaunchedEffect(Unit) {
+private fun Projects(projectsByServer: SnapshotStateMap<String, List<VideoProject>>) {
+    val server = Store.server
+    val projects = projectsByServer[server]
+    val currentProject = Store.form().optString("project")
+    var name by remember(server) { mutableStateOf("") }
+    var failure by remember(server) { mutableStateOf<String?>(null) }
+    var retry by remember { mutableIntStateOf(0) }
+    LaunchedEffect(server, retry) {
+        failure = null
         try {
-            if (kind != "image") {
-                val capabilities = Store.api.get("/h3-phone/files/capabilities").getJSONArray("kinds")
-                check((0 until capabilities.length()).any { capabilities.getString(it) == kind }) { "电脑文件插件尚未更新，请重启 ComfyUI" }
+            val response = Store.api.get("/amiaomiao_h3/clip_bin/projects", "asset_kind" to "stage_dual")
+            projectsByServer[server] = withContext(Dispatchers.Default) {
+                response.cards("projects").map { VideoProject(it.getString("name"), it.optInt("clips")) }
             }
-            ready = true
-            locations = Store.api.get("/h3-phone/files/roots").cards("locations")
-        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-        catch (failure: Exception) { error = "电脑文件接口不可用，请更新插件并重启 ComfyUI。${failure.message}" }
-    }
-    LaunchedEffect(path, query, offset, ready) {
-        address = path
-        if (offset == 0) { entries = emptyList(); listing = null }
-        if (path.isNotEmpty() && ready) {
-            loading = true
-            error = null
-            try {
-                val data = Store.api.get("/h3-phone/files/list", "path" to path, "q" to query, "offset" to offset, "kind" to kind)
-                listing = data
-                entries = if (offset == 0) data.cards("items") else entries + data.cards("items")
-                Store.saveFolder(kind, data.optString("path"))
-            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-            catch (failure: Exception) { error = failure.message }
-            finally { loading = false }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            failure = e.localizedMessage ?: "读取项目失败"
         }
-    }
-    fun navigate(next: String) { offset = 0; path = next }
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(locations) { location ->
-            TextButton(text = location.optString("name"), onClick = { navigate(location.optString("path")) })
-        }
-    }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextField(value = address, onValueChange = { address = it }, label = "文件夹路径", singleLine = true, modifier = Modifier.weight(1f))
-        TextButton(text = "打开", enabled = address.isNotBlank(), onClick = { navigate(address.trim()) })
-    }
-    TextField(value = query, onValueChange = { offset = 0; query = it }, label = "筛选文件名", singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
-    error?.let { Text(it, color = MiuixTheme.colorScheme.error, modifier = Modifier.padding(vertical = 8.dp)) }
-    val data = listing
-    if (data != null) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 8.dp)) {
-            Text(data.optString("path"), style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            if (data.optString("parent").isNotEmpty()) TextButton(text = "上一级", onClick = { navigate(data.optString("parent")) })
-        }
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(3),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.heightIn(max = 300.dp),
-        ) {
-            itemsIndexed(entries, span = { _, item -> if (item.optString("kind") == "folder") GridItemSpan(3) else GridItemSpan(1) }) { _, item ->
-                if (item.optString("kind") == "folder") {
-                    ArrowPreference(
-                        title = item.optString("name"),
-                        startAction = { top.yukonga.miuix.kmp.basic.Icon(MiuixIcons.Symbol.Folder.toImageVector(), contentDescription = null) },
-                        onClick = { navigate(item.optString("path")) },
-                    )
-                } else {
-                    val file = item.optString("path")
-                    Thumb(
-                        if (kind == "image") Store.api.query("/h3-phone/files/thumbnail", "path" to file, "v" to item.opt("modified")) else null,
-                        item.optString("name"),
-                        selected[file] == true,
-                    ) { if (selected[file] == true) selected.remove(file) else selected[file] = true }
-                }
-            }
-            if (!data.isNull("next_offset")) item(span = { GridItemSpan(3) }) {
-                TextButton(text = if (loading) "正在加载…" else "加载更多", enabled = !loading, onClick = { offset = data.getInt("next_offset") }, modifier = Modifier.fillMaxWidth())
-            }
-        }
-        if (entries.isEmpty()) Text("没有匹配的素材", modifier = Modifier.padding(16.dp))
-    } else {
-        Text(if (loading) "正在加载…" else "选择一个位置", color = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.padding(24.dp))
-    }
-    Button(
-        onClick = {
-            val target = Store.mode
-            val project = Store.libraryProject(scope)
-            val paths = selected.keys.toList()
-            importing = true
-            Store.uploading = true
-            Store.launch {
-                try {
-                    Store.importComputer(kind, paths, project, target)
-                    Store.message = "已存入「$project」并添加到本次创作"
-                    Ui.close()
-                } finally {
-                    importing = false
-                    Store.uploading = false
-                }
-            }
-        },
-        enabled = ready && selected.isNotEmpty() && !Store.uploading && Store.libraryProject(scope).isNotBlank(),
-        colors = ButtonDefaults.buttonColorsPrimary(),
-        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-    ) { Text(if (importing) "正在导入…" else if (selected.isEmpty()) "选择素材" else "导入 ${selected.size} 个", color = MiuixTheme.colorScheme.onPrimary) }
-}
-
-@Composable
-private fun Projects() {
-    var projects by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
-    var name by remember { mutableStateOf("") }
-    LaunchedEffect(Unit) {
-        Store.request { projects = Store.api.get("/amiaomiao_h3/clip_bin/projects", "asset_kind" to "stage_dual").cards("projects") }
     }
     fun choose(project: String) {
-        Store.edit { put("project", project).put("selection", "latest").put("refine", "").put("revision", "").put("action", "new") }
+        if (project != currentProject) {
+            Store.edit { put("project", project).put("selection", "latest").put("refine", "").put("revision", "").put("action", "new") }
+        }
         Store.launch { Store.loadClips() }
         Ui.close()
     }
@@ -462,9 +279,28 @@ private fun Projects() {
         TextField(value = name, onValueChange = { name = it }, label = "新项目名称", singleLine = true, modifier = Modifier.weight(1f))
         TextButton(text = "使用", enabled = name.isNotBlank(), onClick = { choose(name.trim()) })
     }
-    Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(top = 8.dp)) {
-        projects.forEach { p ->
-            ArrowPreference(title = p.optString("name"), summary = "${p.optInt("clips")} 个片段", onClick = { choose(p.optString("name")) })
+    LazyColumn(Modifier.fillMaxWidth().height(420.dp).selectableGroup(), contentPadding = PaddingValues(top = 8.dp)) {
+        val error = failure
+        if (error != null) {
+            item { ArrowPreference(title = "读取失败，点按重试", summary = error, onClick = { retry++ }) }
+        } else if (projects.isNullOrEmpty()) {
+            item {
+                Text(
+                    if (projects == null) "正在读取项目…" else "暂无项目",
+                    modifier = Modifier.padding(16.dp), color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
+        }
+        items(projects.orEmpty(), key = { it.name }) { project ->
+            val isCurrent = project.name == currentProject
+            RadioButtonPreference(
+                title = project.name,
+                summary = "${project.clips} 个片段",
+                selected = isCurrent,
+                modifier = Modifier.semantics { selected = isCurrent },
+                radioButtonLocation = RadioButtonLocation.End,
+                onClick = { choose(project.name) },
+            )
         }
     }
 }

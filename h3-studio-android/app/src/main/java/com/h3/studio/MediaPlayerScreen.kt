@@ -62,7 +62,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-fun MediaPlayerScreen(output: Output, url: String, onBack: () -> Unit) {
+fun MediaPlayerScreen(output: Output, url: String, onBack: () -> Unit, extraControls: @Composable () -> Unit = {}) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     var position by rememberSaveable(url) { mutableLongStateOf(0L) }
@@ -142,6 +142,7 @@ fun MediaPlayerScreen(output: Output, url: String, onBack: () -> Unit) {
             Spacer(Modifier.weight(1f))
             Box(Modifier.size(48.dp))
         }
+        extraControls()
     }) { modifier ->
         BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
             val videoWidth = minOf(maxWidth, maxHeight * videoRatio)

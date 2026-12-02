@@ -164,12 +164,17 @@ fun App(initialPage: AppPage = AppPage.Main) {
                     AppPage.Advanced -> AdvancedScreen()
                     AppPage.Loras -> LoraScreen()
                     AppPage.Prompt -> PromptScreen()
+                    AppPage.VideoCut -> VideoCutScreen()
+                    AppPage.CutSources -> CutSourcesScreen()
+                    AppPage.VideoJoin -> VideoJoinScreen()
                 }
             }
+            entry<CutPreviewPage> { page -> CutPreviewScreen(page.source) }
+            entry<ComputerFilesPage> { page -> ComputerFilesScreen(page) }
             entry<LicensePage> { page -> LicenseScreen(page.name) }
             entry<MediaPage>(swipeDismiss = NavSwipeDirection.None) { page -> MediaScreen(page.output, page.url) }
         }
-        Sheets()
+        if (navigator.stack.lastOrNull() !is ComputerFilesPage) Sheets()
         CrashReport()
     }
     }

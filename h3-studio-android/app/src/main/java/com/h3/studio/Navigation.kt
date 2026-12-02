@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
@@ -39,15 +41,24 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 enum class AppPage(val title: String) : NavKey {
-    Main(""), Connection("连接电脑"), Preferences("界面与使用"), Help("使用说明"),
+    Main(""), VideoCut("视频裁切"), CutSources("选择源视频"), VideoJoin("长视频拼接"), Connection("连接电脑"), Preferences("界面与使用"), Help("使用说明"),
     About("关于"), Licenses("开源代码许可"), Advanced("高级设置"), Loras("风格模型"), Prompt("编辑描述"),
 }
+
+data class CutSource(val path: String, val external: Boolean = false) : java.io.Serializable {
+    val name get() = path.substringAfterLast('/').substringAfterLast('\\')
+    fun inputs() = JSONObject().put("video", if (external) "" else path).put("custom_path", if (external) path else "")
+}
+
+data class CutPreviewPage(val source: CutSource) : NavKey
+
+data class ComputerFilesPage(val kind: String, val forCut: Boolean = false) : NavKey
 
 data class LicensePage(val name: String) : NavKey
 
 data class MediaPage(val output: Output, val url: String) : NavKey
 
-class AppNavigator(val stack: NavBackStack) {
+class AppNavigator(val stack: NavBackStack, val cutSource: MutableState<CutSource?>) {
     fun open(page: NavKey) {
         val existing = stack.indexOf(page)
         if (existing < 0) stack.add(page)
@@ -73,6 +84,8 @@ fun rememberAppNavigator(initialPage: AppPage): AppNavigator {
             save = { stack -> stack.map { page ->
                 when (page) {
                     is AppPage -> JSONObject().put("page", page.name)
+                    is ComputerFilesPage -> JSONObject().put("computer", page.kind).put("forCut", page.forCut)
+                    is CutPreviewPage -> JSONObject().put("cutPath", page.source.path).put("external", page.source.external)
                     is LicensePage -> JSONObject().put("license", page.name)
                     is MediaPage -> JSONObject().put("url", page.url).put("id", page.output.id)
                         .put("filename", page.output.filename).put("subfolder", page.output.subfolder).put("type", page.output.type)
@@ -84,6 +97,8 @@ fun rememberAppNavigator(initialPage: AppPage): AppNavigator {
                 val page = JSONObject(encoded)
                 when {
                     page.has("page") -> AppPage.valueOf(page.getString("page"))
+                    page.has("computer") -> ComputerFilesPage(page.getString("computer"), page.optBoolean("forCut"))
+                    page.has("cutPath") -> CutPreviewPage(CutSource(page.getString("cutPath"), page.getBoolean("external")))
                     page.has("license") -> LicensePage(page.getString("license"))
                     else -> MediaPage(Output(id = page.getString("id"), filename = page.getString("filename"),
                         subfolder = page.getString("subfolder"), type = page.getString("type"), video = page.getBoolean("video"),
@@ -95,7 +110,8 @@ fun rememberAppNavigator(initialPage: AppPage): AppNavigator {
     val stack = rememberSaveable(saver = saver) {
         if (initialPage == AppPage.Main) navBackStackOf(AppPage.Main) else navBackStackOf(AppPage.Main, initialPage)
     }
-    return remember(stack) { AppNavigator(stack) }
+    val cutSource = rememberSaveable(Store.server) { mutableStateOf<CutSource?>(null) }
+    return remember(stack, cutSource) { AppNavigator(stack, cutSource) }
 }
 
 @Composable

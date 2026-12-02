@@ -87,6 +87,8 @@ fun LandscapePreview() = PreviewApp(0)
 fun MaterialSourcePreview() {
     Store.preview(LocalContext.current, 0, "video")
     MiuixTheme {
-        Scaffold { Column(Modifier.padding(16.dp)) { MediaSources("video") {} } }
+        androidx.compose.runtime.CompositionLocalProvider(LocalNavigator provides rememberAppNavigator(AppPage.Main)) {
+            Scaffold { Column(Modifier.padding(16.dp)) { MediaSources("video") {} } }
+        }
     }
 }

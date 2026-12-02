@@ -24,6 +24,14 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Add
+import top.yukonga.miuix.kmp.icon.symbol.Computer
+import top.yukonga.miuix.kmp.icon.symbol.Folder
+import top.yukonga.miuix.kmp.icon.symbol.Phone
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
@@ -32,7 +40,7 @@ import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
-fun LibraryPicker(scope: String, allowCreate: Boolean = true) {
+fun LibraryPicker(scope: String, allowCreate: Boolean = true, inlineCreate: Boolean = false, onProjectsRead: () -> Unit = {}) {
     var projects by remember(scope) { mutableStateOf<List<JSONObject>>(emptyList()) }
     var loading by remember(scope) { mutableStateOf(true) }
     var creating by remember(scope) { mutableStateOf(false) }
@@ -53,21 +61,25 @@ fun LibraryPicker(scope: String, allowCreate: Boolean = true) {
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: Exception) { error = failure.message }
         finally { loading = false }
+        onProjectsRead()
     }
-    if (projects.isNotEmpty()) {
-        val countKey = when (scope) { "segments" -> "segments"; "uploads" -> "videos"; else -> "references" }
+    val countKey = when (scope) { "segments" -> "segments"; "uploads" -> "videos"; else -> "references" }
+    val names = remember(projects, countKey) { projects.map { "${it.getString("name")} · ${it.optInt(countKey)}" } }
+    Row(verticalAlignment = Alignment.CenterVertically) {
         OverlayDropdownPreference(
-            items = projects.map { "${it.getString("name")} · ${it.optInt(countKey)}" },
+            modifier = Modifier.weight(1f),
+            items = names.ifEmpty { listOf(selected.ifBlank { if (loading) "读取中…" else "暂无素材库" }) },
             selectedIndex = projects.indexOfFirst { it.getString("name") == selected }.coerceAtLeast(0),
             title = if (scope == "segments") "片段库" else "素材库",
-            enabled = !loading && !Store.uploading,
+            enabled = projects.isNotEmpty() && !loading && !Store.uploading,
             onSelectedIndexChange = { index -> Store.selectLibrary(scope, projects[index].getString("name")) },
         )
-    } else {
-        Text(if (loading) "正在读取素材库…" else "暂无素材库", color = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.padding(12.dp))
+        if (allowCreate && inlineCreate) IconButton(onClick = { newLibrary = !newLibrary }, enabled = !creating) {
+            Icon(MiuixIcons.Symbol.Add.toImageVector(), contentDescription = "新建素材库")
+        }
     }
     if (allowCreate) {
-        TextButton(
+        if (!inlineCreate) TextButton(
             text = if (newLibrary) "取消新建" else "新建素材库",
             onClick = { newLibrary = !newLibrary },
             enabled = !creating,
@@ -105,12 +117,28 @@ fun LibraryPicker(scope: String, allowCreate: Boolean = true) {
 }
 
 @Composable
+internal fun DeviceSourceRows(phoneTitle: String, enabled: Boolean, onPhone: () -> Unit, onComputer: () -> Unit) {
+    ArrowPreference(
+        title = phoneTitle, enabled = enabled, onClick = onPhone,
+        startAction = { PreferenceIcon(MiuixIcons.Symbol.Phone.toImageVector(), enabled) },
+    )
+    ArrowPreference(
+        title = "电脑文件", enabled = enabled, onClick = onComputer,
+        startAction = { PreferenceIcon(MiuixIcons.Symbol.Computer.toImageVector(), enabled) },
+    )
+}
+
+@Composable
 fun MediaSources(kind: String, onPhone: () -> Unit) {
     val scope = if (kind == "video") "uploads" else kind
     LibraryPicker(scope)
+    val navigator = LocalNavigator.current
     val canImport = Store.libraryProject(scope).isNotBlank() && !Store.uploading
-    ArrowPreference(title = when (kind) { "image" -> "手机相册"; "audio" -> "手机音频"; else -> "手机视频" }, enabled = canImport, onClick = onPhone)
-    ArrowPreference(title = "电脑文件", enabled = canImport, onClick = { Ui.open("computer:$kind") })
-    ArrowPreference(title = "从素材库选用", onClick = { Ui.open("library:$kind") })
+    DeviceSourceRows(
+        phoneTitle = when (kind) { "image" -> "手机相册"; "audio" -> "手机音频"; else -> "手机视频" },
+        enabled = canImport, onPhone = onPhone, onComputer = { navigator.open(ComputerFilesPage(kind)) },
+    )
+    ArrowPreference(title = "从素材库选用", onClick = { Ui.open("library:$kind") },
+        startAction = { PreferenceIcon(MiuixIcons.Symbol.Folder.toImageVector()) })
     if (Store.uploading) Text("正在导入素材…", modifier = Modifier.fillMaxWidth().padding(12.dp))
 }
