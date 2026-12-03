@@ -328,7 +328,8 @@ private fun Clips() {
     val refine = Store.form().optString("action") == "refine"
     val available = Store.clips.filter { clip ->
         if (refine) clip.optString("stage_revision").isNotEmpty() &&
-            clip.optJSONObject("variants")?.optJSONObject("一采")?.optBoolean("has_latent") == true
+            clip.optJSONObject("variants")?.optJSONObject("一采")?.optBoolean("has_latent") == true &&
+            (Store.mode == "motion" || clip.optString("phone_workflow") != "motion-v1.6")
         else clip.optString("clip_stage") == "dual"
     }
     if (!refine) ArrowPreference(title = "跟随最新成片", onClick = {
@@ -339,7 +340,7 @@ private fun Clips() {
         available.forEach { clip ->
             ProjectClipRow(clip, onClick = {
                 Store.edit {
-                    if (refine) put("refine", clip.optString("clip_id")).put("revision", clip.optString("stage_revision"))
+                    if (refine) selectRefinement(clip)
                     else put("selection", clip.optString("clip_id"))
                 }
                 Ui.close()

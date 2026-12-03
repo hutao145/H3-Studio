@@ -18,6 +18,10 @@ enum class BottomBarStyle(val label: String) {
     Classic("关闭"), Miuix("Miuix 玻璃"), Liquid("iOS 液态玻璃"),
 }
 
+enum class ModeBarStyle(val label: String) {
+    Miuix("Miuix 玻璃"), Liquid("iOS 液态玻璃"),
+}
+
 enum class BackgroundBlur(val label: String) {
     Off("关闭"), Gaussian("高斯模糊"), Progressive("渐进式模糊"),
 }
@@ -39,12 +43,18 @@ internal fun AppearanceScreen() {
                 onSelectedIndexChange = { Store.updateThemeMode(ThemeMode.entries[it]) },
             )
         }
-        section("底栏与材质", "material") {
+        section("导航与材质", "material") {
             H3DropdownPreference(
                 title = "悬浮底栏样式", summary = "关闭后使用通栏导航",
                 startAction = { PreferenceIcon(MiuixIcons.Symbol.BottomSplitScreen1.toImageVector()) },
                 items = BottomBarStyle.entries.map { it.label }, selectedIndex = Store.bottomBarStyle.ordinal,
                 onSelectedIndexChange = { Store.updateBottomBarStyle(BottomBarStyle.entries[it]) },
+            )
+            H3DropdownPreference(
+                title = "创作模式栏样式", summary = "图片、视频与动作迁移",
+                startAction = { PreferenceIcon(MiuixIcons.Symbol.Theme.toImageVector()) },
+                items = ModeBarStyle.entries.map { it.label }, selectedIndex = Store.modeBarStyle.ordinal,
+                onSelectedIndexChange = { Store.updateModeBarStyle(ModeBarStyle.entries[it]) },
             )
             H3DropdownPreference(
                 title = "背景模糊", summary = when (Store.blurMode) {

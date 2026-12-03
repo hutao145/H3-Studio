@@ -1,6 +1,6 @@
 # H3 创作工作区
 
-Miuix 风格的 ComfyUI Android 客户端，当前版本 `0.123`。可在「设置 → 外观个性化」切换深浅色与液态玻璃底栏。iOS 底栏镜片同时采样页面材质与主题色的图标和文字，滑过图标或文字边缘时，只有盖住的笔画部分着色并弯曲。
+Miuix 风格的 ComfyUI Android 客户端，当前版本 `0.132`。可在「设置 → 外观个性化」切换深浅色，并分别设置底栏与创作模式栏的玻璃风格。iOS 底栏镜片同时采样页面材质与主题色的图标和文字，滑过图标或文字边缘时，只有盖住的笔画部分着色并弯曲。
 
 - `h3-studio-android/`：App 源码、内置工作流、Gradle Wrapper 和开发说明。
 - `build.ps1`：本机构建入口，调用 Android 项目的 `dev.ps1 build`。
@@ -8,9 +8,11 @@ Miuix 风格的 ComfyUI Android 客户端，当前版本 `0.123`。可在「设�
 
 安装、连接和构建说明见 [Android 项目说明](h3-studio-android/README.md)，界面约定见 [DESIGN.md](h3-studio-android/DESIGN.md)。
 
+动作迁移 v1.6、生成预览、一采草稿补二采和本机部署记录见 [2026-12-03 交接](README-交接-2026-12-03.md)。
+
 ## 本地版本管理
 
-仓库根目录是 `E:\AI\ai projects\comfyui miuix`。从当前完整源码建立 `0.11` 基线，不包含此前版本的历史。尚未配置远程仓库，不会自动上传代码。
+仓库根目录是 `E:\AI\ai projects\comfyui miuix`。最初以 `0.11` 建立基线，不包含更早版本的历史。当前完整存档点为 `v0.132`，包含 Android App、配套电脑插件、工作流与文档；这是最近多轮开发成果的一次汇总存档。尚未配置远程仓库，不会自动上传代码。
 
 在根目录使用：
 
@@ -18,12 +20,12 @@ Miuix 风格的 ComfyUI Android 客户端，当前版本 `0.123`。可在「设�
 git status
 git diff
 git log --oneline --decorate -10
-git show v0.11 --stat
+git show v0.132 --stat
 ```
 
 一次明确的小更新形成一次提交；APK 展示版本按 `0.11 → 0.12 → …` 递增，重复编译不涨版本。修改完成后先检查差异，再选择文件提交，不把缓存或临时产物强制加入 Git。
 
-APK、调试截图、构建日志、Gradle/Kotlin 缓存、本机 SDK 配置、签名密钥和参考仓库已忽略。忽略不会删除本机文件。Gradle Wrapper 的 JAR 是构建必需文件，正常纳入版本管理。
+APK、调试截图、构建日志、Gradle/Kotlin 缓存、Python 字节码缓存、本机 SDK 配置、签名密钥和参考仓库已忽略。忽略不会删除本机文件。Gradle Wrapper 的 JAR 是构建必需文件，正常纳入版本管理。
 
 本地 Git 不是异地备份。要同步到 GitHub/Gitee，需要另行指定仓库地址和可见性。
 
@@ -48,4 +50,4 @@ APK、调试截图、构建日志、Gradle/Kotlin 缓存、本机 SDK 配置、�
 
 ## 更新 Toolbox
 
-0.123 已适配 Motion Context V2、参考素材归档和新版删除范围。手机兼容层位于独立的 Phone Files 插件，作者包无需再打补丁。后续更新使用 [配套更新说明](distribution/README.md) 中的预检／备份脚本；手机连接页显示适配状态，生成前核对实际 H3 节点接口。
+H3 创作专用的 ComfyUI 节点和接口统一在自己的 `ComfyUI-H3-Phone-Files` 配套包里维护。源码、部署路径和上游更新方式见 [插件开发约定](distribution/README.md#插件开发约定)。

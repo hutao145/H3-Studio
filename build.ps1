@@ -1,9 +1,9 @@
 # 构建 H3 创作 Android
 # 用法: pwsh -File "E:\AI\ai projects\comfyui miuix\build.ps1"
-# 可选参数: -Task assembleDebug | assembleRelease | testDebugUnitTest
+# 可选参数: -Task assembleRelease | assembleDebug
 
 param(
-    [string]$Task = 'assembleDebug'
+    [ValidateSet('assembleRelease', 'assembleDebug')][string]$Task = 'assembleRelease'
 )
 
 $ErrorActionPreference = 'Continue'
@@ -27,8 +27,8 @@ Write-Host ""
 
 Push-Location $project
 $sw = [System.Diagnostics.Stopwatch]::StartNew()
-if ($Task -ne 'assembleDebug') { throw '当前构建入口支持 assembleDebug' }
-& ".\dev.ps1" build
+$variant = if ($Task -eq 'assembleRelease') { 'release' } else { 'debug' }
+& ".\dev.ps1" build $variant
 $code = $LASTEXITCODE
 $sw.Stop()
 Pop-Location

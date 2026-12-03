@@ -6,21 +6,26 @@ import org.json.JSONObject
 /** Compatibility for the Toolbox nodes used by the three bundled phone workflows. */
 internal object WorkflowCompatibility {
     private const val PREFIX = "AmiaomiaoH3_"
+    private const val SECOND_PASS_INPUTS = "H3PhoneSecondPassInputs"
+    private const val MOTION_STAGE_PICKER = "H3PhoneMotionStagePicker"
     private const val PICKER = PREFIX + "MiniMaxClipStagePickerMotionV2"
     private const val MOTION = PREFIX + "MiniMaxH3MotionContextClipStreamV2"
     private const val HOLD = PREFIX + "MiniMaxH3MotionContextPreparedHoldV2"
     private const val RESTORE = PREFIX + "MiniMaxH3OverlapRestoreClipStreamV2"
     private const val TRIM = PREFIX + "MiniMaxH3MotionContextTrimClipStreamV2"
 
-    fun apply(graph: WorkflowGraph, mode: String, objectInfo: JSONObject) {
+    private fun managed(type: String) =
+        type.startsWith(PREFIX) || type == SECOND_PASS_INPUTS || type == MOTION_STAGE_PICKER
+
+    fun apply(graph: WorkflowGraph, mode: String, objectInfo: JSONObject, motionV16: Boolean) {
         require(objectInfo.length() > 0) { "未取得当前 ComfyUI 的 /object_info，无法核对 H3 工作流。请重新连接后再生成。" }
-        if (mode != "image" && listOf(PICKER, MOTION, HOLD, RESTORE, TRIM).all { objectInfo.has(it) }) {
+        if (mode != "image" && !motionV16 && listOf(PICKER, MOTION, HOLD, RESTORE, TRIM).all { objectInfo.has(it) }) {
             motionV2(graph)
         }
         validate(graph, mode, objectInfo)
         for (id in graph.prompt.keys()) {
             val type = graph.prompt.getJSONObject(id).getString("class_type")
-            if (type.startsWith(PREFIX)) graph.syncH3Node(id, objectInfo.getJSONObject(type))
+            if (managed(type)) graph.syncH3Node(id, objectInfo.getJSONObject(type))
         }
         if (mode != "image") graph.syncLinks()
     }
@@ -69,11 +74,12 @@ internal object WorkflowCompatibility {
         val label = when (mode) { "image" -> "生图"; "motion" -> "动作迁移"; else -> "视频" }
         fun fail(id: String, message: String): Nothing {
             val type = graph.prompt.getJSONObject(id).getString("class_type")
-            throw IllegalArgumentException("$label 工作流不兼容：节点 #$id（$type）$message。请核对当前电脑的 Toolbox 与节点安装。")
+            val packageName = if (type in listOf(SECOND_PASS_INPUTS, MOTION_STAGE_PICKER)) "ComfyUI-H3-Phone-Files" else "H3 Toolbox 与工作流依赖"
+            throw IllegalArgumentException("$label 工作流不兼容：节点 #$id（$type）$message。请检查电脑端的 $packageName 并重启 ComfyUI。")
         }
         for (id in graph.prompt.keys()) {
             val type = graph.prompt.getJSONObject(id).getString("class_type")
-            if (!type.startsWith(PREFIX)) continue
+            if (!managed(type)) continue
             val info = objectInfo.optJSONObject(type) ?: fail(id, "未出现在 /object_info 中")
             val specs = h3InputSpecs(info)
             val values = graph.inputs(id)
@@ -108,7 +114,7 @@ internal object WorkflowCompatibility {
                 }
             }
         }
-        // Only inspect edges touching Toolbox H3 nodes, including their consumers' output-slot assumptions.
+        // Inspect connections that use the H3 workflow nodes and their outputs.
         for (id in graph.prompt.keys()) {
             val type = graph.prompt.getJSONObject(id).getString("class_type")
             for (key in graph.inputs(id).keys()) {
@@ -116,7 +122,7 @@ internal object WorkflowCompatibility {
                 val sourceId = link.getString(0)
                 val source = graph.prompt.optJSONObject(sourceId) ?: fail(id, "输入「$key」引用了不存在的节点 #$sourceId")
                 val sourceType = source.getString("class_type")
-                if (!type.startsWith(PREFIX) && !sourceType.startsWith(PREFIX)) continue
+                if (!managed(type) && !managed(sourceType)) continue
                 val sourceInfo = objectInfo.optJSONObject(sourceType) ?: fail(id, "输入「$key」依赖的节点 #$sourceId（$sourceType）未安装")
                 val outputs = sourceInfo.getJSONArray("output")
                 val slot = link.getInt(1)

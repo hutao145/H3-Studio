@@ -1,12 +1,19 @@
 # H3 创作配套电脑接口
 
-适用于 Android 0.123。Toolbox 使用作者原包；手机兼容代码放在独立的 `ComfyUI-H3-Phone-Files` 中，作者更新不会覆盖它。不再向 Toolbox 应用 `toolbox-existing-projects.patch`。
+Android 0.123 起使用独立的配套电脑接口。
 
 本次基于 2026-12-03 提供的下载包，源码内容 SHA-256：`4ef0b90de60cdf2ccc2901e80baa62b9661afc82096f34e1769da13f8d533954`。其 README 仍标示测试版 0.4.0，所以适配依据源码内容与接口，不依赖展示版本号。
+
+## 插件开发约定
+
+- H3 创作专用的 ComfyUI 节点、HTTP 接口和兼容代码统一在仓库的 `distribution/ComfyUI-H3-Phone-Files/` 开发。改完后同步到 ComfyUI 的 `custom_nodes/ComfyUI-H3-Phone-Files/`，再重启 ComfyUI 加载 Python 改动。
+- `ComfyUI-ximiao-H3-Toolbox` 作为上游依赖，保留作者原包并独立更新。作者接口变化时，在配套包中调整适配代码。
+- Android 界面和 App 内置工作流模板在 `h3-studio-android/` 维护。
 
 ## 本次适配
 
 - 手机根据服务器的 `/object_info` 选择旧节点或完整的 Motion Context V2 链路。V2 包含片段选择、两采动作上下文、二采准备后的锁帧、恢复及裁尾，API 提交和附带工作流同步更新。
+- Android 0.129 起，动作迁移 v1.6 的一采草稿由配套包归档到 Toolbox 项目，保存预览视频、Latent 和二采设置。提升画质沿用草稿保存的设置，并在同一张项目卡片上保存二采成片。
 - 新版素材归档后，手机使用保存接口返回的 `entries` 更新真实路径；备注、用途及选用状态保留。
 - 图片／音频的单项删除继续只移除素材库引用，显式传 `delete_file=false`。删除整库遵循作者接口，并按能力说明可能清理托管文件。
 - 手机的项目列表和片段读取走稳定桥接，在作者项目锁内确认项目存在，避免刷新重建已删除项目。
@@ -47,4 +54,4 @@
 - `POST /h3-phone/output/delete`：仅删除 output/temp 中指定的单个媒体文件，清理匹配历史输出；队列忙时拒绝。
 - `POST /h3-phone/output/exists`：按输入 `files` 返回同序 `exists`。
 
-电脑接口源文件：`ComfyUI-H3-Phone-Files/__init__.py` 和 `toolbox_bridge.py`，手动部署时必须一起复制。API 调用保留来源检查、项目锁及 revision 冲突保护。
+手动部署时，将 `ComfyUI-H3-Phone-Files` 内的 Python 源文件一起更新，再重启 ComfyUI。API 调用保留来源检查、项目锁及 revision 冲突保护。

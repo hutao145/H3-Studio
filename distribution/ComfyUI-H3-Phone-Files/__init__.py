@@ -16,9 +16,9 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 
 import folder_paths
 from server import PromptServer
+from .motion_nodes import comfy_entrypoint
 
 
-NODE_CLASS_MAPPINGS = {}
 IMAGE_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp', '.tif', '.tiff', '.avif'}
 MEDIA_EXTENSIONS = {
     'image': IMAGE_EXTENSIONS,
@@ -396,5 +396,7 @@ async def delete_output(request):
 
 
 from .toolbox_bridge import register_toolbox_routes
+from .motion_stages import route_motion_stage
 
 register_toolbox_routes(routes, endpoint)
+PromptServer.instance.add_on_prompt_handler(route_motion_stage)

@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -49,6 +50,8 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -98,67 +101,86 @@ internal fun ResultsRefreshAction() {
 }
 
 @Composable
-fun ResultsPage(modifier: Modifier, bottomBarHeight: Dp) {
+fun ResultsPage(bottomBarHeight: Dp) {
+    val backdrop = rememberPageBackdrop()
+    val behavior = MiuixScrollBehavior()
+    val navigator = LocalNavigator.current
+    val previewId = Store.previewPromptId ?: Store.runningId
     var showRemoved by rememberSaveable(Store.server) { mutableStateOf(false) }
     val visibleState = rememberLazyGridState()
     val removedState = rememberLazyGridState()
     val removedCount = Store.outputs.count { it.second.resultKey in Store.hiddenOutputKeys }
     val outputs = Store.outputs.filter { (it.second.resultKey in Store.hiddenOutputKeys) == showRemoved }
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(if (Store.resultDensity == 1) 104.dp else 156.dp),
-        state = if (showRemoved) removedState else visibleState,
-        modifier = modifier.fillMaxWidth().scrollEndHaptic().overScrollVertical(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottomBarHeight + 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        overscrollEffect = null,
-    ) {
-        if (Store.running > 0 || Store.pending.isNotEmpty()) {
-            item(key = "queue", span = { GridItemSpan(maxLineSpan) }) {
-                Panel(insideMargin = PaddingValues(0.dp)) {
-                    if (Store.running > 0) {
-                        val progress by animateFloatAsState(Store.progress ?: 0f, tween(UiTransitionMillis, easing = UiEasing), label = "generation-progress")
-                        Text("正在生成" + (Store.progress?.let { " · ${Math.round(it * 100)}%" } ?: ""),
-                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
-                        LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().padding(16.dp))
-                        ArrowPreference(title = "停止当前任务", onClick = { Ui.open("stop") })
-                    }
-                    Store.pending.forEachIndexed { index, id ->
-                        ArrowPreference(title = "等待生成 ${index + 1}", summary = "点按取消", onClick = { Store.cancel(id) })
+    val state = if (showRemoved) removedState else visibleState
+    Scaffold(
+        topBar = {
+            H3TopAppBar(
+                title = "作品", backdrop = backdrop, scrollBehavior = behavior,
+                isContentScrolled = state.canScrollBackward,
+                actions = { ResultsRefreshAction() },
+            )
+        },
+    ) { padding ->
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(if (Store.resultDensity == 1) 104.dp else 156.dp),
+            state = state,
+            modifier = Modifier.fillMaxSize().recordBackdrop(backdrop).scrollEndHaptic().overScrollVertical()
+                .nestedScroll(behavior.nestedScrollConnection),
+            contentPadding = PaddingValues(start = 16.dp, top = padding.calculateTopPadding() + 8.dp, end = 16.dp, bottom = bottomBarHeight + 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            overscrollEffect = null,
+        ) {
+            if (Store.running > 0 || Store.previewPromptId != null || Store.pending.isNotEmpty()) {
+                item(key = "queue", span = { GridItemSpan(maxLineSpan) }) {
+                    Panel(insideMargin = PaddingValues(0.dp)) {
+                        if (Store.running > 0 || Store.previewPromptId != null) {
+                            val progress by animateFloatAsState(Store.progress ?: 0f, tween(UiTransitionMillis, easing = UiEasing), label = "generation-progress")
+                            Text("正在生成" + (Store.progress?.let { " · ${Math.round(it * 100)}%" } ?: ""),
+                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
+                            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().padding(16.dp))
+                            previewId?.let { id ->
+                                ArrowPreference(title = "生成预览", onClick = { navigator.open(GenerationPreviewPage(id)) })
+                            }
+                            ArrowPreference(title = "停止当前任务", onClick = { Ui.open("stop") })
+                        }
+                        Store.pending.forEachIndexed { index, id ->
+                            ArrowPreference(title = "等待生成 ${index + 1}", summary = "点按取消", onClick = { Store.cancel(id) })
+                        }
                     }
                 }
             }
-        }
-        item(key = "project-clips", span = { GridItemSpan(maxLineSpan) }) {
-            Panel(insideMargin = PaddingValues(0.dp)) { ResultsProjectEntry() }
-        }
-        item(key = "filter", span = { GridItemSpan(maxLineSpan) }) {
-            Column {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text((if (showRemoved) "已移除" else "最近作品") + " · ${outputs.size}",
-                        style = MiuixTheme.textStyles.subtitle, modifier = Modifier.weight(1f))
-                    if (showRemoved || removedCount > 0) TextButton(
-                        text = if (showRemoved) "返回作品" else "已移除 $removedCount",
-                        onClick = { showRemoved = !showRemoved }, minHeight = 40.dp,
-                        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                        textStyle = MiuixTheme.textStyles.body2,
-                    )
+            item(key = "project-clips", span = { GridItemSpan(maxLineSpan) }) {
+                Panel(insideMargin = PaddingValues(0.dp)) { ResultsProjectEntry() }
+            }
+            item(key = "filter", span = { GridItemSpan(maxLineSpan) }) {
+                Column {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text((if (showRemoved) "已移除" else "最近作品") + " · ${outputs.size}",
+                            style = MiuixTheme.textStyles.subtitle, modifier = Modifier.weight(1f))
+                        if (showRemoved || removedCount > 0) TextButton(
+                            text = if (showRemoved) "返回作品" else "已移除 $removedCount",
+                            onClick = { showRemoved = !showRemoved }, minHeight = 40.dp,
+                            insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            textStyle = MiuixTheme.textStyles.body2,
+                        )
+                    }
+                    if (showRemoved) Text("仅隐藏手机作品，电脑原文件保留。这里显示电脑历史中仍可读取的作品。",
+                        style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.padding(top = 8.dp))
                 }
-                if (showRemoved) Text("仅隐藏手机作品，电脑原文件保留。这里显示电脑历史中仍可读取的作品。",
-                    style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier.padding(top = 8.dp))
             }
-        }
-        if (outputs.isEmpty()) {
-            item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
-                Text(if (showRemoved) "暂无已移除作品" else "暂无作品",
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            if (outputs.isEmpty()) {
+                item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
+                    Text(if (showRemoved) "暂无已移除作品" else "暂无作品",
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                }
             }
-        }
-        items(outputs, key = { it.second.resultKey }) { (mode, output) ->
-            ResultCard(mode, output, showRemoved, Modifier.animateItem())
+            items(outputs, key = { it.second.resultKey }) { (mode, output) ->
+                ResultCard(mode, output, showRemoved, Modifier.animateItem())
+            }
         }
     }
 }

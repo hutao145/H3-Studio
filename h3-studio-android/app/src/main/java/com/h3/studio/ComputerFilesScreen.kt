@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -52,6 +53,7 @@ fun ComputerFilesScreen(page: ComputerFilesPage) {
     var picker by rememberSaveable { mutableStateOf("") }
     var selected by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     val grid = rememberLazyGridState()
+    val backdrop = rememberPageBackdrop()
     val opacity = remember { Animatable(1f) }
     val project = Store.libraryProject(scope)
     val title = when (kind) { "image" -> "电脑图片"; "video" -> "电脑视频"; else -> "电脑音频" }
@@ -98,43 +100,57 @@ fun ComputerFilesScreen(page: ComputerFilesPage) {
         if (path == next) revision++ else path = next
     }
     Scaffold(modifier = Modifier.imePadding(), topBar = {
-        SmallTopAppBar(title = title, navigationIcon = {
-            IconButton(onClick = { navigator.back() }, modifier = Modifier.padding(start = 12.dp)) {
-                Icon(MiuixIcons.Symbol.Back.toImageVector(), contentDescription = "返回")
-            }
-        }, actions = {
-            if (path.isNotEmpty()) IconButton(onClick = { search = !search; filter = ""; offset = 0 }, modifier = Modifier.padding(end = 12.dp)) {
-                Icon(MiuixIcons.Symbol.Search.toImageVector(), contentDescription = "筛选文件名")
-            }
-        })
-    }) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).padding(horizontal = 16.dp)) {
-            if (path.isNotEmpty()) {
-                Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Row(Modifier.weight(1f).fillMaxHeight().clickable { picker = "locations" }, verticalAlignment = Alignment.CenterVertically) {
-                        Icon(MiuixIcons.Symbol.Folder.toImageVector(), contentDescription = "切换位置", modifier = Modifier.size(22.dp))
-                        Text(directory?.path ?: path, modifier = Modifier.padding(horizontal = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MiuixTheme.textStyles.body2)
-                    }
-                    if (loading) InfiniteProgressIndicator(modifier = Modifier.size(18.dp))
-                    val parent = directory?.parent.orEmpty()
-                    TextButton(text = if (parent.isEmpty()) "位置" else "上一级", onClick = { if (parent.isEmpty()) picker = "locations" else navigate(parent) }, minHeight = 36.dp)
+        H3TopAppBar(
+            title = title, backdrop = backdrop, expandable = false,
+            isContentScrolled = grid.canScrollBackward,
+            navigationIcon = {
+                IconButton(onClick = { navigator.back() }, modifier = Modifier.padding(start = 12.dp)) {
+                    Icon(MiuixIcons.Symbol.Back.toImageVector(), contentDescription = "返回")
                 }
-                if (search) TextField(value = filter, onValueChange = { filter = it; offset = 0 }, label = "筛选文件名", singleLine = true, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp))
-            }
-            val issue = setupError ?: error
-            if (issue != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(issue, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.error, modifier = Modifier.weight(1f))
-                TextButton(text = "重试", onClick = { revision++ })
-            }
+            },
+            actions = {
+                if (path.isNotEmpty()) IconButton(onClick = { search = !search; filter = ""; offset = 0 }, modifier = Modifier.padding(end = 12.dp)) {
+                    Icon(MiuixIcons.Symbol.Search.toImageVector(), contentDescription = "筛选文件名")
+                }
+            },
+            bottomContent = {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                    if (path.isNotEmpty()) {
+                        Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.weight(1f).fillMaxHeight().clickable { picker = "locations" }, verticalAlignment = Alignment.CenterVertically) {
+                                Icon(MiuixIcons.Symbol.Folder.toImageVector(), contentDescription = "切换位置", modifier = Modifier.size(22.dp))
+                                Text(directory?.path ?: path, modifier = Modifier.padding(horizontal = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MiuixTheme.textStyles.body2)
+                            }
+                            if (loading) InfiniteProgressIndicator(modifier = Modifier.size(18.dp))
+                            val parent = directory?.parent.orEmpty()
+                            TextButton(text = if (parent.isEmpty()) "位置" else "上一级", onClick = { if (parent.isEmpty()) picker = "locations" else navigate(parent) }, minHeight = 36.dp)
+                        }
+                        if (search) TextField(value = filter, onValueChange = { filter = it; offset = 0 }, label = "筛选文件名", singleLine = true, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp))
+                    }
+                    val issue = setupError ?: error
+                    if (issue != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(issue, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.error, modifier = Modifier.weight(1f))
+                        TextButton(text = "重试", onClick = { revision++ })
+                    }
+                }
+            },
+        )
+    }) { padding ->
+        Column(Modifier.fillMaxSize().recordBackdrop(backdrop).padding(bottom = padding.calculateBottomPadding())
+            .consumeWindowInsets(padding).padding(horizontal = 16.dp)) {
             val shown = directory
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 when {
-                    path.isBlank() -> ComputerLocations(roots, path, ::navigate)
-                    shown == null && issue == null -> InfiniteProgressIndicator(modifier = Modifier.align(Alignment.Center).size(28.dp))
-                    shown != null && shown.entries.isEmpty() -> Text("没有匹配的素材", modifier = Modifier.align(Alignment.Center), color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    path.isBlank() -> ComputerLocations(roots, path, ::navigate, topPadding = padding.calculateTopPadding())
+                    shown == null && setupError == null && error == null -> Box(
+                        Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()), contentAlignment = Alignment.Center,
+                    ) { InfiniteProgressIndicator(modifier = Modifier.size(28.dp)) }
+                    shown != null && shown.entries.isEmpty() -> Box(
+                        Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()), contentAlignment = Alignment.Center,
+                    ) { Text("没有匹配的素材", color = MiuixTheme.colorScheme.onSurfaceVariantSummary) }
                     shown != null -> LazyVerticalGrid(columns = GridCells.Fixed(3), state = grid,
                         modifier = Modifier.fillMaxSize().graphicsLayer { alpha = opacity.value },
-                        contentPadding = PaddingValues(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(top = padding.calculateTopPadding() + 8.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         items(shown.entries, key = { it.getString("path") }, contentType = { it.getString("kind") },
                             span = { GridItemSpan(if (it.getString("kind") == "folder") maxLineSpan else 1) }) { file ->
@@ -193,10 +209,10 @@ fun ComputerFilesScreen(page: ComputerFilesPage) {
 }
 
 @Composable
-private fun ComputerLocations(locations: List<JSONObject>, current: String, navigate: (String) -> Unit) {
+private fun ComputerLocations(locations: List<JSONObject>, current: String, navigate: (String) -> Unit, topPadding: Dp = 0.dp) {
     var editing by rememberSaveable { mutableStateOf(false) }
     var address by rememberSaveable { mutableStateOf(current) }
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = topPadding + 8.dp, bottom = 8.dp)) {
         Text("位置", style = MiuixTheme.textStyles.title3, modifier = Modifier.padding(start = 16.dp, bottom = 10.dp))
         Panel {
             locations.forEach { location -> ArrowPreference(title = location.getString("name"), onClick = { navigate(location.getString("path")) }) }

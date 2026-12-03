@@ -42,7 +42,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -72,8 +71,9 @@ fun MediaLayout(
     controls: @Composable ColumnScope.() -> Unit,
     content: @Composable (Modifier) -> Unit,
 ) {
+    val backdrop = rememberPageBackdrop()
     Scaffold(topBar = {
-        SmallTopAppBar(title = title, navigationIcon = {
+        H3TopAppBar(title = title, backdrop = backdrop, expandable = false, isContentScrolled = true, navigationIcon = {
             IconButton(onClick = onBack, modifier = Modifier.padding(start = 12.dp)) {
                 Icon(MiuixIcons.Symbol.Back.toImageVector(), contentDescription = "返回")
             }
@@ -83,7 +83,7 @@ fun MediaLayout(
             }
         })
     }) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
+        Column(Modifier.fillMaxSize().recordBackdrop(backdrop).padding(padding).padding(horizontal = 16.dp)) {
             content(Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp, bottom = 16.dp)
                 .clip(RoundedCornerShape(20.dp)).background(mediaBackground))
             Panel(modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp), insideMargin = PaddingValues(16.dp)) {

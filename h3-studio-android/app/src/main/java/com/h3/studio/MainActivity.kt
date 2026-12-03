@@ -13,20 +13,14 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
@@ -45,27 +39,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.h3.studio.effect.ColorBlendToken
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TopAppBar
-import top.yukonga.miuix.kmp.blur.BlurColors
-import top.yukonga.miuix.kmp.blur.LayerBackdrop
-import top.yukonga.miuix.kmp.blur.progressiveTextureBlur
-import top.yukonga.miuix.kmp.blur.textureBlur
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.symbol.toImageVector
@@ -168,6 +151,7 @@ fun App(initialPage: AppPage = AppPage.Main) {
                 entry<LicensePage> { page -> LicenseScreen(page.name) }
                 entry<PromptReferencesPage> { page -> PromptReferencesScreen(page.mode) }
                 entry<PromptReferencePage> { page -> PromptReferenceScreen(page.name) }
+                entry<GenerationPreviewPage> { page -> GenerationPreviewScreen(page.promptId) }
                 entry<MediaPage>(swipeDismiss = NavSwipeDirection.None) { page -> MediaScreen(page.output, page.url) }
             }
             if (sheetsAllowed) Sheets(sheetBackdrop, onDismissFinished = { sheetMounted = false })
@@ -204,7 +188,6 @@ private fun MainTabs() {
     val pager = rememberPagerState(initialPage = tab) { H3Tab.entries.size }
     val focus = LocalFocusManager.current
     val keyboardVisible = WindowInsets.isImeVisible
-    val compact = LocalConfiguration.current.screenHeightDp < 500 || keyboardVisible
     LaunchedEffect(tab) {
         focus.clearFocus()
         pager.springAnimateToPage(tab)
@@ -230,35 +213,36 @@ private fun MainTabs() {
                 verticalAlignment = Alignment.Top,
                 key = { it },
             ) { index ->
-                if (index == 0) {
-                    CreateWorkspace(bottom)
-                } else {
-                    val behavior = MiuixScrollBehavior()
-                    val state = rememberLazyListState()
-                    Column(Modifier.fillMaxSize()) {
-                        TopAppBar(
-                            title = H3Tab.entries[index].label,
-                            expandable = !compact,
-                            scrollBehavior = behavior,
-                            actions = {
-                                if (index == 1) ResultsRefreshAction()
-                            },
-                        )
-                        if (index == 1) {
-                            ResultsPage(Modifier.weight(1f).nestedScroll(behavior.nestedScrollConnection), bottom)
-                        } else LazyColumn(
-                            state = state,
-                            modifier = Modifier.weight(1f).fillMaxWidth().scrollEndHaptic().overScrollVertical()
-                                .nestedScroll(behavior.nestedScrollConnection),
-                            contentPadding = PaddingValues(bottom = bottom + 16.dp),
-                            overscrollEffect = null,
-                        ) {
-                            settingsPage()
-                        }
-                    }
+                when (index) {
+                    0 -> CreateWorkspace(bottom)
+                    1 -> ResultsPage(bottom)
+                    else -> SettingsWorkspace(bottom)
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SettingsWorkspace(bottomBarHeight: Dp) {
+    val backdrop = rememberPageBackdrop()
+    val behavior = MiuixScrollBehavior()
+    val state = rememberLazyListState()
+    Scaffold(
+        topBar = {
+            H3TopAppBar(
+                title = "设置", backdrop = backdrop, scrollBehavior = behavior,
+                isContentScrolled = state.canScrollBackward,
+            )
+        },
+    ) { padding ->
+        LazyColumn(
+            state = state,
+            modifier = Modifier.fillMaxSize().recordBackdrop(backdrop).scrollEndHaptic().overScrollVertical()
+                .nestedScroll(behavior.nestedScrollConnection),
+            contentPadding = PaddingValues(top = padding.calculateTopPadding() + 8.dp, bottom = bottomBarHeight + 16.dp),
+            overscrollEffect = null,
+        ) { settingsPage() }
     }
 }
 
@@ -273,26 +257,14 @@ private fun AboutScreen() {
         Box(Modifier.fillMaxSize().recordBackdrop(page)) {
             HeroPage("H3 创作", "版本 ${BuildConfig.VERSION_NAME}", state, { hero = it }, { progress }, 40) { aboutPage() }
         }
-        CollapsedBar("关于", { progress }, page)
-        IconButton(onClick = { navigator.back() }, modifier = Modifier.statusBarsPadding().padding(start = 12.dp, top = 6.dp)) {
-            Icon(MiuixIcons.Symbol.Back.toImageVector(), contentDescription = "返回")
-        }
-    }
-}
-
-@Composable
-private fun CollapsedBar(title: String, progress: () -> Float, backdrop: LayerBackdrop?) {
-    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val tint = BlurColors(blendColors = if (isInDarkTheme()) ColorBlendToken.Overlay_Extra_Thin_Dark else ColorBlendToken.Pured_Regular_Light)
-    val material = when {
-        backdrop == null -> Modifier.background(MiuixTheme.colorScheme.surface)
-        Store.blurMode == BackgroundBlur.Progressive -> Modifier.progressiveTextureBlur(backdrop, RectangleShape, 60f, colors = tint)
-        else -> Modifier.textureBlur(backdrop, RectangleShape, 60f, colors = tint)
-    }
-    Box(
-        Modifier.fillMaxWidth().height(top + 56.dp).graphicsLayer { alpha = progress() }.then(material),
-        contentAlignment = Alignment.BottomCenter,
-    ) {
-        Text(title, fontSize = 18.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(bottom = 16.dp))
+        H3TopAppBar(
+            title = "关于", backdrop = page, expandable = false, isContentScrolled = state.canScrollBackward,
+            titleAlpha = { progress }, backgroundAlpha = { progress },
+            navigationIcon = {
+                IconButton(onClick = { navigator.back() }, modifier = Modifier.padding(start = 12.dp)) {
+                    Icon(MiuixIcons.Symbol.Back.toImageVector(), contentDescription = "返回")
+                }
+            },
+        )
     }
 }

@@ -405,7 +405,7 @@
         0
       ],
       "refs": [
-        "5994",
+        "6202",
         0
       ],
       "vae": [
@@ -413,8 +413,8 @@
         0
       ],
       "settings": [
-        "21",
-        0
+        "6202",
+        1
       ]
     },
     "class_type": "AmiaomiaoH3_ReferenceToVideo",
@@ -437,8 +437,8 @@
         0
       ],
       "template": [
-        "40",
-        1
+        "6203",
+        0
       ],
       "positive": [
         "42",
@@ -468,8 +468,8 @@
         0
       ],
       "latent": [
-        "40",
-        1
+        "6203",
+        0
       ],
       "context_latent": [
         "6108",
@@ -777,7 +777,7 @@
     },
     "class_type": "easy boolean",
     "_meta": {
-      "title": "二采提示词：True 动作迁移 / False 细节增强",
+      "title": "二采视频参考（关闭时仅保留图片）",
       "cnr_id": "comfyui-easy-use",
       "ver": "unknown"
     }
@@ -1096,6 +1096,46 @@
     "_meta": {
       "title": "H3 Motion Context Trim V2 (Toolbox)",
       "ver": "unknown"
+    }
+  },
+  "6202": {
+    "class_type": "H3PhoneSecondPassInputs",
+    "inputs": {
+      "refs": [
+        "5994",
+        0
+      ],
+      "settings": [
+        "21",
+        0
+      ],
+      "video_reference": [
+        "6152",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "H3 创作 · 二采参考分流"
+    }
+  },
+  "6203": {
+    "class_type": "EmptyMiniMaxH3LatentAV",
+    "inputs": {
+      "width": [
+        "21",
+        3
+      ],
+      "height": [
+        "21",
+        4
+      ],
+      "length": [
+        "21",
+        5
+      ]
+    },
+    "_meta": {
+      "title": "二采 · H3 空 AV Latent"
     }
   }
 }

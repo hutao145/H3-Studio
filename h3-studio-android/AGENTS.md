@@ -14,8 +14,9 @@ Compose + Miuix 的 ComfyUI 手机客户端，包名 `com.h3.studio`，minSdk 33
 
 | 命令 | 作用 |
 |---|---|
-| `.\dev.ps1 run` | 编译、装到手机、启动，同时复制到 `D:\ctrl\下载\H3创作.apk` |
-| `.\dev.ps1 build` | 编译并复制 APK，有一台已授权 USB 手机时自动覆盖安装。日志在 `debug\build.log` |
+| `.\dev.ps1 run` | 编译 Release、装到手机、启动，同时复制到下载目录 |
+| `.\dev.ps1 build` | 编译优化后的 Release，复制 `H3创作.apk` 和 `H3创作-release.apk` 到下载目录；有一台已授权 USB 手机时自动覆盖安装。日志在 `debug\build.log` |
+| `.\dev.ps1 build debug` | 仅需要调试时构建 Debug，其他交付流程相同 |
 | `.\dev.ps1 start` | 打开手机上已安装的 App，不重新编译或安装 |
 | `.\dev.ps1 preview <预览名>` | 只渲染指定的 Compose 预览，例如 `AppearancePreview` |
 | `.\dev.ps1 crash` | 读取手机上的崩溃堆栈 |
@@ -25,9 +26,11 @@ Compose + Miuix 的 ComfyUI 手机客户端，包名 `com.h3.studio`，minSdk 33
 | `.\dev.ps1 net IP:端口` | 从手机测试能否连到电脑 ComfyUI |
 | `.\dev.ps1 pair IP:端口 配对码` / `connect IP:端口` | 无线调试配对与连接 |
 
-- 默认由开发者写代码，用 `dev.ps1 build` 编译并交付 APK。连接一台已授权 USB 手机时自动覆盖安装，由用户打开 App 测试。
+- 默认由开发者写代码，用 `dev.ps1 build` 编译并交付启用 R8 和资源压缩的 Release APK，保留现有本地签名以支持覆盖安装。连接一台已授权 USB 手机时自动覆盖安装，由用户打开 App 测试。
 - 用户明确要求协助定位时，只检查当次涉及的页面或控件。
 - 并行开发每轮最多使用两个子代理。
+
+涉及 ComfyUI 节点或电脑端接口时，按 [插件开发约定](../distribution/README.md#插件开发约定) 维护配套包。
 
 ## 设计
 

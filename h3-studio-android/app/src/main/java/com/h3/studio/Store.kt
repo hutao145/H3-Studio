@@ -29,8 +29,8 @@ import okhttp3.WebSocketListener
 import org.json.JSONArray
 import org.json.JSONObject
 import okio.BufferedSink
+import okio.ByteString
 import okio.source
-import kotlin.random.Random
 
 class H3Application : Application() {
     override fun onCreate() {
@@ -80,6 +80,12 @@ fun JSONObject.putCards(key: String, cards: List<JSONObject>) {
 
 fun JSONObject.copy() = JSONObject(toString())
 
+internal fun JSONObject.selectRefinement(clip: JSONObject) {
+    put("refine", clip.getString("clip_id"))
+    put("revision", clip.getString("stage_revision"))
+    put("refineWorkflow", clip.optString("phone_workflow"))
+}
+
 internal fun referenceIdentity(card: JSONObject) =
     Triple(card.optString("type", "input"), card.optString("subfolder"), card.optString("filename"))
 
@@ -94,7 +100,7 @@ object Store {
     lateinit var templates: JSONObject
     val api = Api { server }
     private val scope = MainScope()
-    private val clientId = "app-" + System.currentTimeMillis().toString(36) + Random.nextInt(1 shl 30).toString(36)
+    private lateinit var clientId: String
     private var socket: WebSocket? = null
     private var connectionGeneration = 0
     private var reconnectJob: Job? = null
@@ -127,6 +133,8 @@ object Store {
         private set
     var bottomBarStyle by mutableStateOf(BottomBarStyle.Liquid)
         private set
+    var modeBarStyle by mutableStateOf(ModeBarStyle.Miuix)
+        private set
     var blurMode by mutableStateOf(BackgroundBlur.Progressive)
         private set
     var predictiveBackEnabled by mutableStateOf(true)
@@ -145,9 +153,16 @@ object Store {
     var refreshing by mutableStateOf(false)
         private set
     var runningId by mutableStateOf<String?>(null)
+    internal var runningOnAnotherClient by mutableStateOf(false)
+        private set
     var running by mutableStateOf(0)
     var pending by mutableStateOf<List<String>>(emptyList())
     var progress by mutableStateOf<Float?>(null)
+    internal var previewPromptId by mutableStateOf<String?>(null)
+        private set
+    internal var generationPreview by mutableStateOf<GenerationPreview?>(null)
+        private set
+    private var previewNode = ""
     var outputs by mutableStateOf<List<Pair<String, Output>>>(emptyList())
     var hiddenOutputKeys by mutableStateOf<Set<String>>(emptySet())
         private set
@@ -199,6 +214,11 @@ object Store {
     fun updateBottomBarStyle(value: BottomBarStyle) {
         bottomBarStyle = value
         prefs.edit().putString("bottom-bar-style", value.name).apply()
+    }
+
+    fun updateModeBarStyle(value: ModeBarStyle) {
+        modeBarStyle = value
+        prefs.edit().putString("mode-bar-style", value.name).apply()
     }
 
     fun updateBlurMode(value: BackgroundBlur) {
@@ -268,10 +288,15 @@ object Store {
     private fun load(app: Context) {
         context = app
         prefs = app.getSharedPreferences("h3", Context.MODE_PRIVATE)
+        clientId = prefs.getString("comfy-client-id", null)
+            ?: ("app-" + java.util.UUID.randomUUID()).also {
+                prefs.edit().putString("comfy-client-id", it).apply()
+            }
         resultDensity = prefs.getInt("result-density", 0)
         cropThumbnails = prefs.getBoolean("crop-thumbnails", false)
         val previousBlur = if (prefs.getBoolean("glass-enabled", true)) BackgroundBlur.Progressive else BackgroundBlur.Off
         bottomBarStyle = prefs.getString("bottom-bar-style", null)?.let(BottomBarStyle::valueOf) ?: BottomBarStyle.Liquid
+        modeBarStyle = prefs.getString("mode-bar-style", null)?.let(ModeBarStyle::valueOf) ?: ModeBarStyle.Miuix
         blurMode = prefs.getString("background-blur", null)?.let(BackgroundBlur::valueOf) ?: previousBlur
         predictiveBackEnabled = prefs.getBoolean("predictive-back", true)
         swipeBackEnabled = prefs.getBoolean("swipe-back", true)
@@ -280,18 +305,21 @@ object Store {
         themeSeed = prefs.getString("theme-seed", null)?.let(ThemeSeed::valueOf) ?: ThemeSeed.Wallpaper
         keepAwake = prefs.getBoolean("keep-awake", false)
         templates = JSONObject(app.assets.open("workflows.json").bufferedReader().readText())
+            .put("motionV16", JSONObject(app.assets.open("motion-v1.6.json").bufferedReader().use { it.readText() }))
         server = Api.normalizeAddress(prefs.getString("server", "http://10.168.191.11:8188")!!)
         loadLibrarySelection()
         loadHiddenOutputs()
         onboarded = prefs.getBoolean("onboarded", false)
         mode = prefs.getString("mode", "image")!!
-        val previousDefaults = if (prefs.getInt("workflow-defaults-version", 0) < 1) {
+        val defaultsVersion = prefs.getInt("workflow-defaults-version", 0)
+        val previousDefaults = if (defaultsVersion < 1) {
             JSONObject(app.assets.open("workflow-defaults-0.123.json").bufferedReader().use { it.readText() })
         } else null
         val migration = prefs.edit()
         for (m in MODES) {
             val currentDefaults = defaults(m)
             val form = currentDefaults.copy()
+            val previousMotion = if (m == "motion" && defaultsVersion < 2) defaults(m, motionV16 = false) else null
             prefs.getString("form-$m", null)?.let { saved ->
                 val json = JSONObject(saved)
                 json.keys().forEach { form.put(it, json.get(it)) }
@@ -304,14 +332,24 @@ object Store {
                         if (unchanged) form.put(key, currentDefaults.get(key))
                     }
                 }
+                if (previousMotion != null) {
+                    for (key in listOf("mp", "upscale", "first", "second", "refMP", "prompt", "detailPrompt")) {
+                        val old = previousMotion.get(key)
+                        val value = form.get(key)
+                        val unchanged = if (old is Number && value is Number) old.toDouble() == value.toDouble() else old == value
+                        if (unchanged) form.put(key, currentDefaults.get(key))
+                    }
+                }
             }
             forms[m] = form
-            if (previousDefaults != null && m != "image") migration.putString("form-$m", form.toString())
+            if ((previousDefaults != null && m != "image") || previousMotion != null) {
+                migration.putString("form-$m", form.toString())
+            }
         }
-        if (previousDefaults != null) migration.putInt("workflow-defaults-version", 1).apply()
+        if (defaultsVersion < 2) migration.putInt("workflow-defaults-version", 2).apply()
     }
 
-    private fun defaults(mode: String): JSONObject {
+    private fun defaults(mode: String, motionV16: Boolean = true): JSONObject {
         val p = templates.getJSONObject(mode).getJSONObject("output")
         fun inputs(id: String) = p.getJSONObject(id).getJSONObject("inputs")
         if (mode == "image") return JSONObject()
@@ -340,6 +378,19 @@ object Store {
             .put("first", inputs("22").get("first_steps")).put("second", inputs("22").get("second_steps"))
             .put("seed", -1).put("random", true).put("refMP", inputs("5994").get("target_megapixels"))
             .put("loras", JSONArray())
+            .apply {
+                if (motion && motionV16) {
+                    val v16 = templates.getJSONObject("motionV16").getJSONObject("output")
+                    fun input(id: String, key: String) = v16.getJSONObject(id).getJSONObject("inputs").get(key)
+                    put("prompt", input("5518", "value"))
+                    put("detailPrompt", input("5881", "value"))
+                    put("mp", input("115", "megapixels"))
+                    put("upscale", input("5421", "value"))
+                    put("first", input("5354", "value"))
+                    put("second", input("5540", "value"))
+                    put("refMP", input("5828", "target_megapixels"))
+                }
+            }
     }
 
     fun form(mode: String = this.mode): JSONObject = forms.getValue(mode)
@@ -382,7 +433,11 @@ object Store {
         pending = emptyList()
         running = 0
         runningId = null
+        runningOnAnotherClient = false
         progress = null
+        previewPromptId = null
+        generationPreview = null
+        previewNode = ""
         suspendConnection()
         httpStatus = "未检测"
         toolboxStatus = "未检测"
@@ -508,6 +563,25 @@ object Store {
         java.io.File(context.filesDir, "crash.txt").delete()
     }
 
+    private fun beginPreview(id: String) {
+        if (previewPromptId == id) return
+        if (generationPreview?.promptId != id) generationPreview = null
+        previewPromptId = id
+        previewNode = ""
+        progress = null
+    }
+
+    private fun acceptPreview(generation: Int, frame: PreviewMedia?) {
+        if (frame == null) return
+        scope.launch {
+            if (generation != connectionGeneration) return@launch
+            val id = previewPromptId ?: frame.promptId?.takeIf { it == runningId } ?: return@launch
+            if (frame.promptId != null && frame.promptId != id) return@launch
+            beginPreview(id)
+            generationPreview = GenerationPreview(id, previewNode, frame)
+        }
+    }
+
     private fun connect(reconnecting: Boolean = false) {
         val generation = ++connectionGeneration
         reconnectJob?.cancel()
@@ -516,6 +590,7 @@ object Store {
         connectionStatus = if (reconnecting) "正在重连" else "正在连接"
         socket = api.socket(clientId, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
+                webSocket.send("""{"type":"feature_flags","data":{"supports_preview_metadata":true}}""")
                 scope.launch {
                     if (generation != connectionGeneration) return@launch
                     connected = true
@@ -527,11 +602,17 @@ object Store {
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
-                val json = JSONObject(text)
+                val json = runCatching { JSONObject(text) }.getOrNull() ?: return
+                val type = json.optString("type")
                 val data = json.optJSONObject("data")
+                if (type == "kj_preview_override") {
+                    acceptPreview(generation, data?.let { PreviewMedia.fromKj(it) })
+                    return
+                }
                 scope.launch {
                     if (generation != connectionGeneration) return@launch
-                    when (json.optString("type")) {
+                    val promptId = data?.optString("prompt_id")?.takeIf { it.isNotBlank() }
+                    when (type) {
                         "amiaomiao_h3/clip_bin/changed" -> {
                             projectVersion++
                             Store.launch { refreshResults(); if (mode != "image") loadClips() }
@@ -541,22 +622,43 @@ object Store {
                             libraryVersion++
                             Store.launch { refreshResults() }
                         }
-                        "progress" -> progress = data!!.getDouble("value").toFloat() / data.getDouble("max").toFloat()
+                        "progress" -> {
+                            promptId?.let(::beginPreview)
+                            val max = data?.optInt("max") ?: 0
+                            if (max > 0) progress = data!!.optInt("value").toFloat() / max
+                        }
                         "executed" -> data?.optJSONObject("output")?.cards("h3v3_cut")?.firstOrNull()?.let { cut ->
                             libraryVersion++
                             message = listOf("已裁切 ${cut.optInt("segments")} 段，存入「${cut.optString("project")}」", cut.optString("warning"))
                                 .filter { it.isNotBlank() }.joinToString("\n")
                         }
-                        "execution_start" -> { progress = null; Store.launch { refreshResults() } }
-                        "status", "execution_success", "execution_error", "execution_interrupted" -> Store.launch { refreshResults() }
-                        "executing" -> if (data?.isNull("node") == true) {
+                        "execution_start" -> {
+                            promptId?.let(::beginPreview)
                             progress = null
                             Store.launch { refreshResults() }
-                            if (mode != "image") Store.launch { loadClips() }
+                        }
+                        "status" -> Store.launch { refreshResults() }
+                        "execution_success", "execution_error", "execution_interrupted" -> {
+                            if (promptId == previewPromptId) previewPromptId = null
+                            Store.launch { refreshResults() }
+                        }
+                        "executing" -> if (data != null) {
+                            if (data.isNull("node")) {
+                                if (promptId == null || promptId == previewPromptId) previewPromptId = null
+                                progress = null
+                                Store.launch { refreshResults() }
+                                if (mode != "image") Store.launch { loadClips() }
+                            } else {
+                                promptId?.let(::beginPreview)
+                                previewNode = data.optString("node")
+                            }
                         }
                     }
                 }
             }
+
+            override fun onMessage(webSocket: WebSocket, bytes: ByteString) =
+                acceptPreview(generation, PreviewMedia.fromComfy(bytes))
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = retry(
                 if (response != null) "实时连接失败：HTTP ${response.code} · ${t.message}" else "实时连接失败：${t.message}",
@@ -582,7 +684,24 @@ object Store {
 
     suspend fun refreshResults() = resultsMutex.withLock {
         val current = server
+        val previewAtRequest = previewPromptId
         val queue = api.get("/queue")
+        if (current != server) return@withLock
+        val executing = queue.getJSONArray("queue_running")
+        val activeJob = executing.optJSONArray(0)
+        val nextId = activeJob?.optString(1)
+        val activeClient = activeJob?.optJSONObject(3)?.optString("client_id").orEmpty()
+        if (previewPromptId == previewAtRequest) {
+            if (nextId != null && activeClient == clientId) beginPreview(nextId)
+            else if (nextId != previewAtRequest) previewPromptId = null
+        }
+        if (runningId != nextId && (nextId == null || previewPromptId != nextId)) progress = null
+        runningId = nextId
+        running = executing.length()
+        runningOnAnotherClient = activeClient.isNotEmpty() && activeClient != clientId
+        val waiting = queue.getJSONArray("queue_pending")
+        pending = List(waiting.length()) { waiting.getJSONArray(it).getString(1) }
+
         val history = api.get("/history", "max_items" to 40)
         val projectList = api.get("/amiaomiao_h3/clip_bin/projects", "asset_kind" to "stage_dual").cards("projects")
         if (current != server) return@withLock
@@ -597,15 +716,9 @@ object Store {
             projectSnapshot = nextSnapshot
             projectVersion++
         }
-        val executing = queue.getJSONArray("queue_running")
-        running = executing.length()
-        val nextId = executing.optJSONArray(0)?.optString(1)
-        if (runningId != nextId) progress = null
-        runningId = nextId
-        val waiting = queue.getJSONArray("queue_pending")
-        pending = List(waiting.length()) { waiting.getJSONArray(it).getString(1) }
         val items = mutableListOf<Pair<String, Output>>()
         val projects = mutableMapOf<String, List<JSONObject>>()
+        val addedClips = mutableSetOf<Pair<String, String>>()
         for (id in history.keys().asSequence().toList().reversed()) {
             val job = history.getJSONObject(id)
             val promptInfo = job.optJSONArray("prompt")
@@ -615,7 +728,7 @@ object Store {
                 ?: when {
                     CUT_NODE in types || JOIN_NODE in types -> "video"
                     "PH3ImageConditioning" in types -> "image"
-                    graph.has("6152") && graph.has("6201") -> "motion"
+                    (graph.has("6152") && graph.has("6201")) || (graph.has("5142") && graph.has("5759")) -> "motion"
                     "AmiaomiaoH3_MiniMaxClipStagePicker" in types -> "video"
                     else -> null
             } ?: continue
@@ -629,7 +742,14 @@ object Store {
                 }
             }
             val seen = mutableSetOf<String>()
-            for (record in outputsJson.optJSONObject("50")?.cards("h3_clip_v2").orEmpty()) {
+            val archived = outputsJson.optJSONObject("50")?.cards("h3_clip_v2").orEmpty() +
+                outputsJson.optJSONObject("5143")?.cards("h3_clip_v2").orEmpty() +
+                outputsJson.optJSONObject("5143")?.cards("images").orEmpty().map { preview ->
+                    val path = preview.getString("subfolder").replace('\\', '/')
+                    JSONObject().put("project", path.substringBeforeLast('/').substringAfterLast('/'))
+                        .put("clip_id", path.substringAfterLast('/'))
+                }
+            for (record in archived) {
                 val project = record.getString("project")
                 if (project !in existingProjects) continue
                 val saved = projects[project] ?: api.get("/amiaomiao_h3/clip_bin/list", "project" to project, "asset_kind" to "stage_dual", "strict" to 1)
@@ -638,16 +758,21 @@ object Store {
                 if (!clip.optBoolean("has_video")) continue
                 val filename = clip.optString("video_file")
                 if (filename.isBlank()) continue
-                items += kind to clipOutput(clip, id)
+                if (addedClips.add(project to clip.getString("clip_id"))) items += kind to clipOutput(clip, id)
             }
-            for (node in if (kind == "image") listOf("76") else listOf("46", "45")) {
+            val outputNodes = when {
+                kind == "image" -> listOf("76")
+                graph.has("5142") && graph.has("5759") -> listOf("5900", "5899")
+                else -> listOf("46", "45")
+            }
+            for (node in outputNodes) {
                 val out = outputsJson.optJSONObject(node) ?: continue
                 for (key in listOf("images", "gifs", "videos")) {
                     val list = out.optJSONArray(key) ?: continue
                     for (i in 0 until list.length()) {
                         val entry = list.getJSONObject(i)
                         val name = entry.optString("filename")
-                        if (kind != "image" && outputsJson.optJSONObject("50")?.cards("h3_clip_v2").orEmpty().isNotEmpty()) continue
+                        if (archived.isNotEmpty()) continue
                         if (name.isEmpty() || !seen.add(entry.optString("subfolder") + "/" + name)) continue
                         items += kind to Output(
                             id = id,
@@ -655,7 +780,7 @@ object Store {
                             subfolder = entry.optString("subfolder"),
                             type = entry.optString("type", "output"),
                             video = Regex("\\.(mp4|webm|mov)$", RegexOption.IGNORE_CASE).containsMatchIn(name),
-                            stage = if (kind == "image") "图片" else if (node == "45") "预览草稿" else "成片",
+                            stage = if (kind == "image") "图片" else if (node in listOf("45", "5899")) "预览草稿" else "成片",
                         )
                     }
                 }
@@ -734,13 +859,16 @@ object Store {
     )
 
     fun useClip(clip: JSONObject, refine: Boolean) {
-        val target = if (mode == "image") "video" else mode
+        val target = when {
+            clip.optString("phone_workflow") == "motion-v1.6" -> "motion"
+            mode == "image" -> "video"
+            else -> mode
+        }
         edit(target) {
             put("project", clip.getString("project_name"))
             put("action", if (refine) "refine" else "continue")
             put("selection", clip.getString("clip_id"))
-            put("refine", if (refine) clip.getString("clip_id") else "")
-            put("revision", if (refine) clip.getString("stage_revision") else "")
+            if (refine) selectRefinement(clip) else put("refine", "").put("revision", "")
         }
         if (target != mode) switchMode(target) else {
             clips = emptyList()
@@ -956,7 +1084,7 @@ object Store {
         if (busy || uploading || !connected) return
         val f = form().copy()
         val active = { key: String -> f.cards(key).filter { !it.optBoolean("skip") } }
-        if (mode == "motion" && (active("images").isEmpty() || active("videos").size != 1)) {
+        if (mode == "motion" && !f.refinesMotionV16() && (active("images").isEmpty() || active("videos").size != 1)) {
             message = "请选择角色图片和一个动作视频"
             return
         }
@@ -969,7 +1097,7 @@ object Store {
             return
         }
         if (mode != "image" && f.optString("project").isBlank()) { message = "请选择视频项目"; return }
-        if (f.optDouble("mp") <= 0 || f.optDouble("refMP") <= 0) { message = "像素量需大于 0"; return }
+        if (!f.refinesMotionV16() && (f.optDouble("mp") <= 0 || f.optDouble("refMP") <= 0)) { message = "像素量需大于 0"; return }
         val submitMode = mode
         busy = true
         launch {

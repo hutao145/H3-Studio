@@ -56,13 +56,12 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.TabRowWithContour
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.TextFieldDefaults
-import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Add
 import top.yukonga.miuix.kmp.icon.symbol.Image
@@ -92,6 +91,7 @@ fun CreateWorkspace(bottomBarHeight: Dp) {
     val behaviors = MODES.map { MiuixScrollBehavior() }
     val focus = LocalFocusManager.current
     val pages = rememberSaveableStateHolder()
+    val backdrop = rememberPageBackdrop()
     val keyboardVisible = WindowInsets.isImeVisible
     val compact = LocalConfiguration.current.screenHeightDp < 500 || keyboardVisible
     // Both floating glass bars sample the scrolling content behind them.
@@ -100,19 +100,30 @@ fun CreateWorkspace(bottomBarHeight: Dp) {
     var generateHeight by remember(density) { mutableStateOf(0.dp) }
     val controlsHeight = bottomBarHeight + generateHeight
     LaunchedEffect(mode) { focus.clearFocus() }
-    Column(Modifier.fillMaxSize()) {
-        TopAppBar(title = "创作", subtitle = if (compact) "" else Store.connectionStatus,
-            expandable = !compact, scrollBehavior = behaviors[modeIndex])
-        TabRowWithContour(
-            tabs = MODE_NAMES,
-            selectedTabIndex = modeIndex,
-            onTabSelected = { if (it != modeIndex) Store.switchMode(MODES[it]) },
-            modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
-        )
-        Box(Modifier.fillMaxWidth().weight(1f)) {
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = {
+            H3TopAppBar(
+                title = "创作", subtitle = if (compact) "" else Store.connectionStatus,
+                expandable = !compact, scrollBehavior = behaviors[modeIndex],
+                backdrop = backdrop, isContentScrolled = states[modeIndex].canScrollBackward,
+                bottomContent = {
+                    H3ModeBar(
+                        selectedIndex = modeIndex,
+                        onSelect = { if (it != modeIndex) Store.switchMode(MODES[it]) },
+                        backdrop = backdrop,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp),
+                    )
+                },
+            )
+        },
+    ) { padding ->
+        Box(Modifier.fillMaxSize()) {
             AnimatedContent(
                 targetState = mode,
-                modifier = Modifier.fillMaxSize().padding(bottom = if (drawUnderGlass) 0.dp else controlsHeight),
+                modifier = Modifier.fillMaxSize().padding(bottom = if (drawUnderGlass) 0.dp else controlsHeight)
+                    .recordBackdrop(backdrop),
                 transitionSpec = {
                     val direction = if (MODES.indexOf(targetState) > MODES.indexOf(initialState)) 1 else -1
                     (slideInHorizontally(tween(UiTransitionMillis, easing = UiEasing)) { direction * it / 8 } + fadeIn(tween(UiFadeMillis)))
@@ -127,7 +138,10 @@ fun CreateWorkspace(bottomBarHeight: Dp) {
                         state = states[index],
                         modifier = Modifier.fillMaxSize().scrollEndHaptic().overScrollVertical()
                             .nestedScroll(behaviors[index].nestedScrollConnection),
-                        contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp + if (drawUnderGlass) controlsHeight else 0.dp),
+                        contentPadding = PaddingValues(
+                            top = padding.calculateTopPadding() + 4.dp,
+                            bottom = 16.dp + if (drawUnderGlass) controlsHeight else 0.dp,
+                        ),
                         overscrollEffect = null,
                     ) { createPage(shownMode) }
                 }
@@ -375,19 +389,13 @@ private fun Settings(mode: String) {
             )
         }
         H3DropdownPreference(
-            items = listOf("预览草稿", "完整成片"),
+            items = listOf(if (motion) "一采预览" else "预览草稿", "完整成片"),
             selectedIndex = if (f.optBoolean("draft")) 0 else 1,
             title = "生成方式",
             onSelectedIndexChange = { i -> Store.edit(mode) { put("draft", i == 0) } },
         )
         if (motion) {
             SwitchPreference(checked = f.optBoolean("keepAudio", true), onCheckedChange = { v -> Store.edit(mode) { put("keepAudio", v) } }, title = "保留视频原声")
-            SwitchPreference(
-                checked = f.optBoolean("secondReference"),
-                onCheckedChange = { v -> Store.edit(mode) { put("secondReference", v) } },
-                title = "二采沿用动作提示词",
-                summary = "关闭时使用高级设置中的细节描述",
-            )
         }
     }
     ArrowPreference(title = "高级设置", onClick = { navigator.open(AppPage.Advanced) })
@@ -402,7 +410,7 @@ private fun GenerateBar(modifier: Modifier) {
         !Store.connected -> "等待连接电脑"
         Store.mode == "image" -> "生成图片"
         f.optString("action") == "refine" -> "提升画质"
-        f.optBoolean("draft") -> "生成预览草稿"
+        f.optBoolean("draft") -> if (Store.mode == "motion") "生成一采预览" else "生成预览草稿"
         f.optString("action") == "continue" -> "接着生成"
         Store.mode == "motion" -> "开始动作迁移"
         else -> "生成视频"

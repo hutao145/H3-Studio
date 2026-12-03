@@ -14,3 +14,8 @@ signing.properties
 .env
 .env.*
 !.env.example
+
+# Python bytecode caches
+__pycache__/
+*.pyc
+*.pyo

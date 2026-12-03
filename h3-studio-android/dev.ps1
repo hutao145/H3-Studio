@@ -15,13 +15,20 @@ $out = Join-Path $root 'debug'
 New-Item -ItemType Directory -Force $out | Out-Null
 
 function Build {
+    param([ValidateSet('release', 'debug')][string]$Variant = 'release')
+    $task = if ($Variant -eq 'release') { 'assembleRelease' } else { 'assembleDebug' }
     Push-Location $root
-    & .\gradlew.bat assembleDebug --console=plain 2>&1 | Tee-Object -FilePath (Join-Path $out 'build.log') | Select-String '^e:|error:|FAILED|BUILD SUCCESSFUL|BUILD FAILED' | ForEach-Object { Write-Host $_.Line }
+    & .\gradlew.bat $task --console=plain 2>&1 | Tee-Object -FilePath (Join-Path $out 'build.log') | Select-String '^e:|error:|FAILED|BUILD SUCCESSFUL|BUILD FAILED' | ForEach-Object { Write-Host $_.Line }
     $code = $LASTEXITCODE
     Pop-Location
     if ($code -ne 0) { throw '编译失败' }
-    $apk = Get-ChildItem "$root\app\build\outputs\apk\debug\*.apk" | Select-Object -First 1
+    $apk = Get-ChildItem "$root\app\build\outputs\apk\$Variant\*.apk" | Select-Object -First 1
+    $badging = & "$env:ANDROID_HOME\build-tools\36.0.0\aapt2.exe" dump badging $apk.FullName
+    if ($LASTEXITCODE -ne 0) { throw '无法读取 APK 构建信息' }
+    if ($Variant -eq 'release' -and ($badging -match '^application-debuggable')) { throw 'Release APK 意外启用了调试' }
+    Write-Host ("构建类型：{0}，APK 大小：{1:N1} MB" -f $Variant, ($apk.Length / 1MB))
     Copy-Item $apk.FullName 'D:\ctrl\下载\H3创作.apk' -Force
+    Copy-Item $apk.FullName "D:\ctrl\下载\H3创作-$Variant.apk" -Force
     $apk.FullName
 }
 
@@ -38,7 +45,8 @@ switch ($Command) {
     'pair'    { & $adb pair $Arg $ExtraArgs[0] }
     'connect' { & $adb connect $Arg; & $adb devices }
     'build' {
-        $apk = Build
+        $variant = if ($Arg) { $Arg } else { 'release' }
+        $apk = Build -Variant $variant
         Write-Output $apk
         $serial = & $adb -d get-serialno 2>&1
         if ($LASTEXITCODE -ne 0) {
@@ -63,7 +71,8 @@ switch ($Command) {
         if ($LASTEXITCODE -ne 0) { throw '预览失败' }
     }
     'run' {
-        $apk = Build
+        $variant = if ($Arg) { $Arg } else { 'release' }
+        $apk = Build -Variant $variant
         Device
         & $adb install -r -d $apk | Select-Object -Last 1
         if ($LASTEXITCODE -ne 0) { throw '安装失败' }

@@ -76,7 +76,16 @@ def read_clips(modules, project, variant_policy, probe, asset_kind, join_view):
             manager.existing_project_dir(project)
         except FileNotFoundError:
             raise web.HTTPNotFound(text="项目已不存在，请刷新项目列表")
-        return modules["api"].get_project_clips_api(project, variant_policy, probe, asset_kind, join_view)
+        result = modules["api"].get_project_clips_api(project, variant_policy, probe, asset_kind, join_view)
+        if asset_kind == "stage_dual":
+            workflow_by_clip = {
+                card["clip_id"]: (card.get("stage_recipe") or {}).get("phone_workflow")
+                for card in manager.load_project_index(project).get("clips", [])
+            }
+            for clip in result["clips"]:
+                if workflow := workflow_by_clip.get(clip["clip_id"]):
+                    clip["phone_workflow"] = workflow
+        return result
 
 
 def read_projects(modules, videos_only, asset_kind):

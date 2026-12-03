@@ -2,7 +2,7 @@
   "id": "67e2a902-b711-434e-8930-33e0fcad90e4",
   "revision": 0,
   "last_node_id": 9000,
-  "last_link_id": 102,
+  "last_link_id": 108,
   "nodes": [
     {
       "id": 4,
@@ -1618,7 +1618,7 @@
           "slot_index": null,
           "links": [
             18,
-            28
+            104
           ]
         },
         {
@@ -1664,7 +1664,9 @@
           "type": "INT",
           "pos": null,
           "slot_index": null,
-          "links": null
+          "links": [
+            106
+          ]
         },
         {
           "color_off": null,
@@ -1679,7 +1681,9 @@
           "type": "INT",
           "pos": null,
           "slot_index": null,
-          "links": null
+          "links": [
+            107
+          ]
         },
         {
           "color_off": null,
@@ -1694,7 +1698,9 @@
           "type": "INT",
           "pos": null,
           "slot_index": null,
-          "links": null
+          "links": [
+            108
+          ]
         },
         {
           "color_off": null,
@@ -2668,10 +2674,7 @@
           "type": "LATENT",
           "pos": null,
           "slot_index": null,
-          "links": [
-            31,
-            35
-          ]
+          "links": []
         },
         {
           "color_off": null,
@@ -3919,7 +3922,7 @@
             11,
             13,
             16,
-            26
+            103
           ]
         },
         {
@@ -4541,11 +4544,12 @@
           "pos": null,
           "slot_index": null,
           "links": [
-            66
+            66,
+            105
           ]
         }
       ],
-      "title": "二采提示词：True 动作迁移 / False 细节增强",
+      "title": "二采视频参考（关闭时仅保留图片）",
       "properties": {
         "cnr_id": "comfyui-easy-use",
         "ver": "unknown",
@@ -6026,8 +6030,134 @@
       "outputs": [],
       "properties": {},
       "widgets_values": [
-        "H3 v1.1 · 动作迁移专用 · 无音频 VAE\n以用户提供的动作迁移专用 v1 为效果参照，保留新版 V2 接续和 4 + 4 步参数。\n\n仅保留视频 VAE。没有音频 VAE 加载器、音频 VAE 编码连接或音频解码节点。\n动作视频原声由「原声来源」读取，直接送入两路画面/音频同步裁切，再合成视频。\n\n1. 共享参考素材：Picture 1 选择角色，Video 1 选择动作视频，use_audio 关闭。\n2. 原声来源：选择与 Video 1 相同的项目、来源和视频编号。\n3. 一采、二采共用这一个参考素材包，不需要重复选择角色图片。\n4. 二采提示词开关：True 用动作迁移词，False 用细节增强词。\n   这与提供的 v1 文件实际接线一致：开关只切换提示词，并不移除二采视频参考。\n\n保留专用版的角色替换 LoRA、主提示词、细节词、跟随参考长度、竖屏 0.6MP 与 1.25 倍放大。\n使用新版加速 LoRA、latent 放大模型、Sol tau=1.3、4+4 步、Masked V2 和二采前释放文本编码器。\n默认全新段落、完整双采。接续前段会同步裁掉画面与原声开头的重叠部分。\n\n旧版 ReferenceHub 的第三个原声输出为定制接口，当前作者节点只有两个输出；这里用现有 Segment Picker 取原声，无需修改作者节点包。\n清空历史素材与抽卡记录，导入后选择自己的素材。本次只交付工作流，App 尚未替换。\n原始工作流作者：阿喵喵 Az / 熙云君。\n"
+        "H3 v1.1 · 动作迁移专用 · 无音频 VAE\n以用户提供的动作迁移专用 v1 为效果参照，保留新版 V2 接续和 4 + 4 步参数。\n\n仅保留视频 VAE。没有音频 VAE 加载器、音频 VAE 编码连接或音频解码节点。\n动作视频原声由「原声来源」读取，直接送入两路画面/音频同步裁切，再合成视频。\n\n1. 共享参考素材：Picture 1 选择角色，Video 1 选择动作视频，use_audio 关闭。\n2. 原声来源：选择与 Video 1 相同的项目、来源和视频编号。\n3. 一采、二采共用这一个参考素材包，不需要重复选择角色图片。\n4. 二采视频参考：False 时只保留角色图并使用细节增强词。True 时参考原视频并沿用一采提示词。\n\n保留专用版的角色替换 LoRA、主提示词、细节词、跟随参考长度、竖屏 0.6MP 与 1.25 倍放大。\n使用新版加速 LoRA、latent 放大模型、Sol tau=1.3、4+4 步、Masked V2 和二采前释放文本编码器。\n默认全新段落、完整双采。接续前段会同步裁掉画面与原声开头的重叠部分。\n\n二采开关由 H3 创作的 ComfyUI-H3-Phone-Files 提供。原声用现有 Segment Picker 读取。\n清空历史素材与抽卡记录，导入后选择自己的素材。\n原始工作流作者：阿喵喵 Az / 熙云君。\n"
       ]
+    },
+    {
+      "id": 6202,
+      "type": "H3PhoneSecondPassInputs",
+      "pos": [
+        1730,
+        1150
+      ],
+      "size": [
+        340,
+        140
+      ],
+      "flags": {},
+      "order": 56,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "refs",
+          "type": "H3_REFS",
+          "link": 103
+        },
+        {
+          "name": "settings",
+          "type": "H3_GENERATION_SETTINGS",
+          "link": 104
+        },
+        {
+          "name": "video_reference",
+          "type": "BOOLEAN",
+          "link": 105,
+          "widget": {
+            "name": "video_reference"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "二采素材包",
+          "type": "H3_REFS",
+          "links": [
+            26
+          ]
+        },
+        {
+          "name": "二采生成设置",
+          "type": "H3_GENERATION_SETTINGS",
+          "links": [
+            28
+          ]
+        }
+      ],
+      "title": "H3 创作 · 二采参考分流",
+      "properties": {
+        "Node name for S&R": "H3PhoneSecondPassInputs"
+      },
+      "widgets_values": [
+        false
+      ],
+      "widgets_values_named": {
+        "video_reference": false
+      }
+    },
+    {
+      "id": 6203,
+      "type": "EmptyMiniMaxH3LatentAV",
+      "pos": [
+        3730,
+        -8
+      ],
+      "size": [
+        340,
+        130
+      ],
+      "flags": {},
+      "order": 57,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "width",
+          "type": "INT",
+          "link": 106,
+          "widget": {
+            "name": "width"
+          }
+        },
+        {
+          "name": "height",
+          "type": "INT",
+          "link": 107,
+          "widget": {
+            "name": "height"
+          }
+        },
+        {
+          "name": "length",
+          "type": "INT",
+          "link": 108,
+          "widget": {
+            "name": "length"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "links": [
+            31,
+            35
+          ]
+        }
+      ],
+      "title": "二采 · H3 空 AV Latent",
+      "properties": {
+        "Node name for S&R": "EmptyMiniMaxH3LatentAV"
+      },
+      "widgets_values": [
+        1344,
+        768,
+        124
+      ],
+      "widgets_values_named": {
+        "width": 1344,
+        "height": 768,
+        "length": 124
+      }
     }
   ],
   "links": [
@@ -6076,6 +6206,14 @@
       14,
       0,
       15,
+      0,
+      "MODEL"
+    ],
+    [
+      7,
+      15,
+      0,
+      16,
       0,
       "MODEL"
     ],
@@ -6225,7 +6363,7 @@
     ],
     [
       26,
-      5994,
+      6202,
       0,
       40,
       1,
@@ -6241,8 +6379,8 @@
     ],
     [
       28,
-      21,
-      0,
+      6202,
+      1,
       40,
       4,
       "H3_GENERATION_SETTINGS"
@@ -6265,8 +6403,8 @@
     ],
     [
       31,
-      40,
-      1,
+      6203,
+      0,
       41,
       2,
       "LATENT"
@@ -6297,8 +6435,8 @@
     ],
     [
       35,
-      40,
-      1,
+      6203,
+      0,
       42,
       2,
       "LATENT"
@@ -6840,12 +6978,52 @@
       "INT"
     ],
     [
-      7,
-      15,
+      103,
+      5994,
       0,
-      16,
+      6202,
       0,
-      "MODEL"
+      "H3_REFS"
+    ],
+    [
+      104,
+      21,
+      0,
+      6202,
+      1,
+      "H3_GENERATION_SETTINGS"
+    ],
+    [
+      105,
+      6152,
+      0,
+      6202,
+      2,
+      "BOOLEAN"
+    ],
+    [
+      106,
+      21,
+      3,
+      6203,
+      0,
+      "INT"
+    ],
+    [
+      107,
+      21,
+      4,
+      6203,
+      1,
+      "INT"
+    ],
+    [
+      108,
+      21,
+      5,
+      6203,
+      2,
+      "INT"
     ]
   ],
   "floatingLinks": null,

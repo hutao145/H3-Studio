@@ -11,13 +11,17 @@ android {
         applicationId = "com.h3.studio"
         minSdk = 33
         targetSdk = 37
-        versionCode = 29
-        versionName = "0.124"
+        versionCode = 37
+        versionName = "0.132"
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isDebuggable = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            // Keep the installed app's signing identity for in-place local upgrades.
             signingConfig = signingConfigs.getByName("debug")
         }
     }

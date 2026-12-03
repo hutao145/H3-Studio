@@ -18,17 +18,29 @@ NOTE = """H3 v1.1 · 动作迁移专用 · 无音频 VAE
 1. 共享参考素材：Picture 1 选择角色，Video 1 选择动作视频，use_audio 关闭。
 2. 原声来源：选择与 Video 1 相同的项目、来源和视频编号。
 3. 一采、二采共用这一个参考素材包，不需要重复选择角色图片。
-4. 二采提示词开关：True 用动作迁移词，False 用细节增强词。
-   这与提供的 v1 文件实际接线一致：开关只切换提示词，并不移除二采视频参考。
+4. 二采视频参考：False 时只保留角色图并使用细节增强词。True 时参考原视频并沿用一采提示词。
 
 保留专用版的角色替换 LoRA、主提示词、细节词、跟随参考长度、竖屏 0.6MP 与 1.25 倍放大。
 使用新版加速 LoRA、latent 放大模型、Sol tau=1.3、4+4 步、Masked V2 和二采前释放文本编码器。
 默认全新段落、完整双采。接续前段会同步裁掉画面与原声开头的重叠部分。
 
-旧版 ReferenceHub 的第三个原声输出为定制接口，当前作者节点只有两个输出；这里用现有 Segment Picker 取原声，无需修改作者节点包。
-清空历史素材与抽卡记录，导入后选择自己的素材。本次只交付工作流，App 尚未替换。
+二采开关由 H3 创作的 ComfyUI-H3-Phone-Files 提供。原声用现有 Segment Picker 读取。
+清空历史素材与抽卡记录，导入后选择自己的素材。
 原始工作流作者：阿喵喵 Az / 熙云君。
 """
+
+
+def configure_second_pass(graph):
+    graph["6202"] = {"class_type": "H3PhoneSecondPassInputs", "inputs": {
+        "refs": ["5994", 0], "settings": ["21", 0], "video_reference": ["6152", 0]},
+        "_meta": {"title": "H3 创作 · 二采参考分流"}}
+    graph["6203"] = {"class_type": "EmptyMiniMaxH3LatentAV", "inputs": {
+        "width": ["21", 3], "height": ["21", 4], "length": ["21", 5]},
+        "_meta": {"title": "二采 · H3 空 AV Latent"}}
+    graph["40"]["inputs"].update(refs=["6202", 0], settings=["6202", 1])
+    graph["42"]["inputs"]["latent"] = ["6203", 0]
+    graph["41"]["inputs"]["template"] = ["6203", 0]
+    title(graph, "6152", "二采视频参考（关闭时仅保留图片）")
 
 
 def main():
@@ -72,6 +84,7 @@ def main():
         graph["6152"] = {"class_type": "easy boolean", "inputs": {"value": False}}
         graph["6153"] = {"class_type": "PrimitiveStringMultiline", "inputs": {"value": reference_nodes["6153"]["widgets_values_named"]["value"]}}
         graph["6154"] = {"class_type": "easy ifElse", "inputs": {"boolean": ["6152", 0], "on_true": ["27", 0], "on_false": ["6153", 0]}}
+        configure_second_pass(graph)
         graph["6201"] = {"class_type": "AmiaomiaoH3_H3 Segment Picker", "inputs": {
             "project_name": "H3_动作迁移", "segment_id": 1, "source_mode": "uploads",
             "output_size": "原始（不缩放）", "custom_max_side": 1920}}
@@ -81,12 +94,12 @@ def main():
             graph[key]["inputs"]["filename_prefix"] = f"动作迁移专用v1.1/{stage}"
         titles = {"5994": "01 · 共享参考素材：角色图 + 动作视频", "6201": "02 · 原声来源：与 Video 1 选择同一素材",
             "27": "03 · 动作迁移主提示词", "21": "04 · 跟随动作长度 / 画幅与放大", "35": "一采 · 角色与动作参考（无音频 VAE）",
-            "40": "二采 · 独立参考编码（无音频 VAE）", "18": "一采 · 角色替换 LoRA", "6152": "二采提示词：True 动作迁移 / False 细节增强",
+            "40": "二采 · 独立参考编码（无音频 VAE）", "18": "一采 · 角色替换 LoRA",
             "6153": "二采细节增强词", "6154": "二采提示词切换", "45": "一采预览 · 源视频原声", "46": "二采成片 · 源视频原声"}
         for key, text in titles.items():
             title(graph, key, text)
         layout = copy.deepcopy(LAYOUT)
-        layout[2] = ("03 · 原声与二采提示词", ["6201", "6152", "6153", "6154"])
+        layout[2] = ("03 · 原声与二采参考", ["6201", "6152", "6153", "6154", "6202", "6203"])
         ready()
         result = page.evaluate(EXPORT_UI, {"graph": graph, "name": NAME, "layout": layout,
             "note": NOTE, "provenance": provenance})

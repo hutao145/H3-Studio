@@ -25,7 +25,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.h3.studio.liquid.FloatingBottomBar
+import com.h3.studio.liquid.LiquidGlassBar
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.NavigationBar
 import top.yukonga.miuix.kmp.basic.NavigationBarItem
@@ -113,7 +113,7 @@ internal fun H3BottomBar(
                     unselectedColor = colors.onSurface,
                 )
             } else {
-                FloatingBottomBar(
+                LiquidGlassBar(
                     modifier = Modifier.pointerInput(Unit) { detectTapGestures { } },
                     selectedIndex = selectedIndex,
                     onSelected = onSelected,

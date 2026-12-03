@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -103,12 +104,13 @@ private fun Modifier.tabAction(isSelected: Boolean, activate: () -> Unit): Modif
 @Composable
 private fun TabRowContent(
     modifier: Modifier,
+    height: Dp,
     tabsCount: Int,
     color: (Int) -> Color,
     tabModifier: (Int) -> Modifier,
     content: @Composable ColumnScope.(Int) -> Unit,
 ) {
-    Row(modifier.height(64.dp).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.height(height).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
         repeat(tabsCount) { index ->
             Column(
                 Modifier.weight(1f).fillMaxHeight().defaultMinSize(minWidth = 76.dp).then(tabModifier(index)),
@@ -122,15 +124,17 @@ private fun TabRowContent(
 }
 
 @Composable
-fun FloatingBottomBar(
+fun LiquidGlassBar(
     modifier: Modifier = Modifier,
     selectedIndex: Int,
     onSelected: (index: Int) -> Unit,
     backdrop: Backdrop?,
     tabsCount: Int,
+    height: Dp = 64.dp,
     progressiveBackgroundBlur: Boolean = false,
     content: @Composable ColumnScope.(Int) -> Unit
 ) {
+    val opticalScale = height / 64.dp
     val isInDark = isInDarkTheme()
     val pillShape = remember { CircleShape }
     val accentColor = MiuixTheme.colorScheme.primary
@@ -273,7 +277,7 @@ fun FloatingBottomBar(
         val indicator = Modifier.padding(horizontal = 4.dp).graphicsLayer {
             val offset = dampedDragAnimation.value * tabWidthPx
             translationX = if (isLtr) offset else -offset
-        }.height(56.dp).width(with(density) { tabWidthPx.toDp() })
+        }.height(height - 8.dp).width(with(density) { tabWidthPx.toDp() })
         val tabAction: (Int) -> Modifier = { index ->
             Modifier.tabAction(isSelected = index == selectedIndex) { activateTab(index) }
         }
@@ -283,6 +287,7 @@ fun FloatingBottomBar(
             if (tabWidthPx > 0f) Box(indicator.background(accentColor.copy(alpha = 0.15f), pillShape))
             TabRowContent(
                 modifier = Modifier.selectableGroup(),
+                height = height,
                 tabsCount = tabsCount,
                 color = { if (it == selectedIndex) accentColor else tabColor },
                 tabModifier = tabAction,
@@ -306,10 +311,10 @@ fun FloatingBottomBar(
                         } else {
                             blur(4.dp.toPx())
                         }
-                        lens(refractionHeight = 24.dp.toPx(), refractionAmount = 24.dp.toPx())
+                        lens(refractionHeight = (24.dp * opticalScale).toPx(), refractionAmount = (24.dp * opticalScale).toPx())
                     },
                     layerBlock = {
-                        val scale = 1f + 16.dp.toPx() / size.width.coerceAtLeast(1f) * dampedDragAnimation.pressProgress
+                        val scale = 1f + (16.dp * opticalScale).toPx() / size.width.coerceAtLeast(1f) * dampedDragAnimation.pressProgress
                         scaleX = scale
                         scaleY = scale
                     },
@@ -321,6 +326,7 @@ fun FloatingBottomBar(
         )
         TabRowContent(
             modifier = Modifier.selectableGroup(),
+            height = height,
             tabsCount = tabsCount,
             color = { tabColor },
             tabModifier = tabAction,
@@ -330,6 +336,7 @@ fun FloatingBottomBar(
         // alpha hides this copy on screen while leaving its recorded pixels available to the lens.
         TabRowContent(
             modifier = Modifier.matchParentSize().clearAndSetSemantics {}.alpha(0f).layerBackdrop(tabsBackdrop),
+            height = height,
             tabsCount = tabsCount,
             color = { accentColor },
             tabModifier = {
@@ -353,8 +360,8 @@ fun FloatingBottomBar(
                     effects = {
                         val progress = dampedDragAnimation.pressProgress
                         lens(
-                            refractionHeight = lerp(6f, 10f, progress).dp.toPx(),
-                            refractionAmount = lerp(6f, 14f, progress).dp.toPx(),
+                            refractionHeight = (lerp(6f, 10f, progress).dp * opticalScale).toPx(),
+                            refractionAmount = (lerp(6f, 14f, progress).dp * opticalScale).toPx(),
                             depthEffect = true,
                             chromaticAberration = 0.5f,
                         )
@@ -376,7 +383,7 @@ fun FloatingBottomBar(
                     .innerShadow(shape = pillShape) {
                         val progress = dampedDragAnimation.pressProgress
                         if (progress == 0f) null else InnerShadow(
-                            radius = 8.dp * progress,
+                            radius = 8.dp * opticalScale * progress,
                             color = Color.Black.copy(alpha = 0.15f),
                             alpha = progress,
                         )

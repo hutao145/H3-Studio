@@ -27,11 +27,9 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
-import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.nav.core.NavBackStack
@@ -64,6 +62,8 @@ data class PromptReferencePage(val name: String) : NavKey
 
 data class MediaPage(val output: Output, val url: String) : NavKey
 
+data class GenerationPreviewPage(val promptId: String) : NavKey
+
 class AppNavigator(val stack: NavBackStack, val cutSource: MutableState<CutSource?>) {
     fun open(page: NavKey) {
         val existing = stack.indexOf(page)
@@ -95,6 +95,7 @@ fun rememberAppNavigator(initialPage: AppPage): AppNavigator {
                     is LicensePage -> JSONObject().put("license", page.name)
                     is PromptReferencesPage -> JSONObject().put("promptReferences", page.mode)
                     is PromptReferencePage -> JSONObject().put("promptReference", page.name)
+                    is GenerationPreviewPage -> JSONObject().put("generationPreview", page.promptId)
                     is MediaPage -> JSONObject().put("url", page.url).put("id", page.output.id)
                         .put("filename", page.output.filename).put("subfolder", page.output.subfolder).put("type", page.output.type)
                         .put("video", page.output.video).put("audio", page.output.audio).put("name", page.output.displayName)
@@ -110,6 +111,7 @@ fun rememberAppNavigator(initialPage: AppPage): AppNavigator {
                     page.has("license") -> LicensePage(page.getString("license"))
                     page.has("promptReferences") -> PromptReferencesPage(page.getString("promptReferences"))
                     page.has("promptReference") -> PromptReferencePage(page.getString("promptReference"))
+                    page.has("generationPreview") -> GenerationPreviewPage(page.getString("generationPreview"))
                     else -> MediaPage(Output(id = page.getString("id"), filename = page.getString("filename"),
                         subfolder = page.getString("subfolder"), type = page.getString("type"), video = page.getBoolean("video"),
                         audio = page.getBoolean("audio"), displayName = page.getString("name"), sourceUrl = page.getString("url")), page.getString("url"))
@@ -150,11 +152,11 @@ fun SecondaryPage(
     Scaffold(
         modifier = Modifier.imePadding(),
         topBar = {
-            if (backdrop != null) GlassTopAppBar(
+            H3TopAppBar(
                 title = title, expandable = !compact, scrollBehavior = behavior,
-                backdrop = backdrop, progressiveBlur = Store.blurMode == BackgroundBlur.Progressive, isContentScrolled = state.canScrollBackward,
+                backdrop = backdrop, isContentScrolled = state.canScrollBackward,
                 navigationIcon = backButton, actions = actions,
-            ) else TopAppBar(title = title, expandable = !compact, scrollBehavior = behavior, navigationIcon = backButton, actions = actions)
+            )
         },
     ) { padding ->
         CompositionLocalProvider(LocalMenuBackdrop provides backdrop) {
