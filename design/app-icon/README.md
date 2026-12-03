@@ -1,10 +1,26 @@
-# H3 创作图标设计草案
+# H3 创作图标
 
-三款原创矢量方案，当前仅供选择，尚未替换 App 图标，也未改变 0.132 版本。
+用户选定 3 号「三帧玻璃」，从 App 0.133 起使用。深青色背景上的三张半透明画面对应图片、视频与动作迁移。
 
-- `01-h3.svg` / `01-h3.png`：蓝色 H3 字标，强调名称识别。
-- `02-folded-frame.svg` / `02-folded-frame.png`：蓝色画框与薄荷绿折角，简洁的创作工具图形。
-- `03-three-frames.svg` / `03-three-frames.png`：三张叠放画面，呼应图片、视频与动作迁移。
-- `icon-options.png`：方案对比及浅色、深色桌面缩小预览。
+## 选定方案与 Android 资源
 
-SVG 为可编辑源文件；各 PNG 为 1024 × 1024 透明外角导出。图形直接以矢量路径绘制，未使用外部图标包。选定后再拆分 Android 自适应图标前景、背景与单色图层，接入 App 并交付安装包。
+- `03-three-frames.svg` / `03-three-frames.png`：原始可编辑设计与 1024 × 1024 预览。
+- `03-foreground.svg`：适配后的透明前景，保留玻璃材质与阴影。
+- `03-monochrome.svg`：系统单色图层，使用透明度表现叠层，取景框为镂空。
+- `03-launcher-preview.png`：圆角、圆形和示例主题配色的合成预览；不是手机截图。
+- 自适应图标使用满版背景与独立前景，由桌面决定外部形状；前景位于 108dp 图层中央，留出裁切与动画空间。
+- App 资源位于 `../../h3-studio-android/app/src/main/res/` 的 drawable、drawable-nodpi、mipmap 和 mipmap-anydpi-v26 目录。传统 PNG 同步更新。
+
+`export-android.cjs` 从原始 SVG 导出前景、单色图和传统 PNG：
+
+```powershell
+node design/app-icon/export-android.cjs <sharp 模块路径>
+```
+
+## 保留的设计备选
+
+- `01-h3.svg` / `01-h3.png`：蓝色 H3 字标。
+- `02-folded-frame.svg` / `02-folded-frame.png`：蓝色画框与薄荷绿折角。
+- `icon-options.png`：选择前的三款对比与桌面缩小预览。
+
+图形直接用矢量路径绘制，未使用外部图标包。

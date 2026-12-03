@@ -8,6 +8,7 @@
     <application
         android:name=".H3Application"
         android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
         android:label="H3 创作"
         android:networkSecurityConfig="@xml/network"
         android:theme="@style/Theme.H3">
