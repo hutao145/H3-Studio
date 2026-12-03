@@ -1,17 +1,19 @@
 package com.h3.studio
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -29,16 +31,23 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
-import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.More
 import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 class ResultsProjectSession(initialProject: String) {
@@ -64,22 +73,11 @@ fun ResultsProjectEntry() {
         ArrowPreference(title = "选择项目", onClick = { Ui.open("result-projects") })
         return
     }
-    BasicComponent(
+    ArrowPreference(
+        title = "项目片段",
+        summary = project,
         onClick = { Ui.open("browse-clips") },
-        endActions = {
-            TextButton(text = "切换", onClick = {
-                Ui.open("browse-clips")
-                Ui.open("result-projects")
-            })
-        },
-    ) {
-        Text("项目片段", style = MiuixTheme.textStyles.headline1)
-        Text(
-            project, style = MiuixTheme.textStyles.body2,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
-    }
+    )
 }
 
 @Composable
@@ -87,8 +85,10 @@ fun ResultsProjectPicker() {
     val session = LocalResultsProjects.current
     val connected = Store.connected
     val projects = rememberResultsProjects(session)
+    var choices by remember(session, Store.server) { mutableStateOf<List<NamedChoice>>(emptyList()) }
+    LaunchedEffect(projects) { projects?.getOrNull()?.let { choices = it } }
     NamePicker(
-        choices = projects?.getOrNull().orEmpty(),
+        choices = choices,
         selected = session.project,
         searchLabel = "搜索项目名称",
         emptyText = if (connected) "暂无项目" else "等待连接电脑",
@@ -101,13 +101,8 @@ fun ResultsProjectPicker() {
         loading = connected && projects == null,
         error = projects?.exceptionOrNull()?.let { it.message ?: "读取项目失败" },
         onRetry = session::refresh,
-        itemActions = { choice ->
-            DeleteAction(name = choice.name, summary = VideoProjectDeleteSummary, onDeleted = {
-                if (session.project == choice.name) {
-                    session.project = projects?.getOrNull()?.firstOrNull { it.name != choice.name }?.name.orEmpty()
-                }
-            }) { Store.deleteVideoProject(choice.name) }
-        },
+        deleteSummary = VideoProjectDeleteSummary,
+        onDelete = { name -> Store.deleteVideoProject(name) },
     )
 }
 
@@ -129,21 +124,19 @@ fun ResultsProjectClips() {
         ).getJSONArray("clips")
         List(clips.length(), clips::getJSONObject)
     }
-    val clips = response?.getOrNull().orEmpty()
     val failure = projects?.exceptionOrNull() ?: response?.exceptionOrNull()
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                project, modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.title4,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            TextButton(text = "切换", onClick = { Ui.open("result-projects") })
-        }
-        key(session, project) {
+        ArrowPreference(title = "项目", summary = project, onClick = { Ui.open("result-projects") })
+        key(session, Store.server, project) {
+            val selection = rememberMultiSelection()
+            var clips by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+            LaunchedEffect(response) {
+                response?.getOrNull()?.let { latest ->
+                    clips = latest
+                    selection.retain(latest.map { it.getString("clip_id") }.toSet())
+                }
+            }
+            val clipsById = remember(clips) { clips.associateBy { it.getString("clip_id") } }
             var query by rememberSaveable { mutableStateOf("") }
             val term = query.trim()
             val matches = remember(clips, term) {
@@ -161,14 +154,19 @@ fun ResultsProjectClips() {
             )
             val status = when {
                 !connected -> "等待连接电脑"
-                failure != null -> null
+                failure != null -> "读取失败"
                 response == null -> "正在读取…"
                 term.isEmpty() -> "${clips.size} 个片段"
                 else -> "匹配 ${matches.size} / ${clips.size} 个片段"
             }
-            if (status != null) Text(
-                status, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            SelectionToolbar(
+                selection = selection,
+                visibleKeys = matches.map { it.getString("clip_id") },
+                status = status,
+                deleteSummary = ProjectClipDeleteSummary,
+                modifier = Modifier.padding(horizontal = 16.dp),
+                label = { clipId -> clipsById[clipId]?.let(::clipName) ?: clipId },
+                delete = { clipId -> Store.deleteProjectClip(project, JSONObject().put("clip_id", clipId)) },
             )
             LazyColumn(
                 Modifier.weight(1f).fillMaxWidth(), state = list,
@@ -182,24 +180,56 @@ fun ResultsProjectClips() {
                     )
                 }
                 items(matches, key = { it.getString("clip_id") }) { clip ->
+                    val clipId = clip.getString("clip_id")
                     val hasVideo = clip.optBoolean("has_video")
-                    val canRefine = clip.optString("stage_revision").isNotEmpty() &&
-                        clip.optJSONObject("variants")?.optJSONObject("一采")?.optBoolean("has_latent") == true
-                    ProjectClipRow(clip, onClick = {
-                        if (hasVideo) navigator.media(Store.clipOutput(clip))
-                    }) {
-                        if (hasVideo) TextButton(text = "保存", onClick = { Store.save(Store.clipOutput(clip)) })
-                        if (clip.optString("clip_stage") == "dual") {
-                            TextButton(text = "接续", onClick = { Store.useClip(clip, false) })
+                    ProjectClipRow(
+                        clip,
+                        onClick = {
+                            if (!selection.busy) {
+                                if (selection.active) selection.toggle(clipId)
+                                else if (hasVideo) navigator.media(Store.clipOutput(clip))
+                            }
+                        },
+                        onLongClick = { if (!selection.busy) selection.start(clipId) },
+                        selected = if (selection.active) clipId in selection.keys else null,
+                    ) {
+                        if (!selection.active) IconButton(
+                            onClick = {
+                                Ui.selectedClip = clip
+                                Ui.selectedClipProject = project
+                                Ui.open("clip-actions")
+                            },
+                            modifier = Modifier.size(48.dp),
+                            minWidth = 48.dp,
+                            minHeight = 48.dp,
+                        ) {
+                            Icon(MiuixIcons.Symbol.More.toImageVector(), contentDescription = "更多", modifier = Modifier.size(24.dp))
                         }
-                        if (canRefine) TextButton(text = "提升画质", onClick = { Store.useClip(clip, true) })
-                        DeleteAction(
-                            name = clipName(clip),
-                            summary = "将删除电脑上的整个片段，包括一采、二采视频及 latent 缓存，删除后不可恢复。",
-                        ) { Store.deleteProjectClip(project, clip) }
                     }
                 }
             }
+        }
+    }
+}
+
+private const val ProjectClipDeleteSummary = "将删除电脑上的整个片段，包括一采、二采视频及 latent 缓存，删除后不可恢复。"
+
+@Composable
+fun ProjectClipActions(clip: JSONObject, project: String) {
+    Column(Modifier.fillMaxWidth()) {
+        if (clip.optBoolean("has_video")) {
+            ArrowPreference(title = "保存", onClick = { Store.save(Store.clipOutput(clip)) })
+        }
+        if (clip.optString("clip_stage") == "dual") {
+            ArrowPreference(title = "接续", onClick = { Store.useClip(clip, false) })
+        }
+        val canRefine = clip.optString("stage_revision").isNotEmpty() &&
+            clip.optJSONObject("variants")?.optJSONObject("一采")?.optBoolean("has_latent") == true
+        if (canRefine) {
+            ArrowPreference(title = "提升画质", onClick = { Store.useClip(clip, true) })
+        }
+        DeleteAction(name = clipName(clip), summary = ProjectClipDeleteSummary, onDeleted = { Ui.back() }) {
+            Store.deleteProjectClip(project, clip)
         }
     }
 }
@@ -208,11 +238,27 @@ fun ResultsProjectClips() {
 fun ProjectClipRow(
     clip: JSONObject,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+    selected: Boolean? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
-    Column(Modifier.fillMaxWidth()) {
+    val haptic = LocalHapticFeedback.current
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Row(
-            modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp),
+            modifier = Modifier.weight(1f)
+                .semantics { if (selected != null) this.selected = selected }
+                .then(
+                    if (onLongClick == null) Modifier.clickable(onClick = onClick)
+                    else Modifier.combinedClickable(
+                        onClick = onClick,
+                        hapticFeedbackEnabled = false,
+                        onLongClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onLongClick()
+                        },
+                    )
+                )
+                .padding(vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -231,8 +277,11 @@ fun ProjectClipRow(
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
+            if (selected != null) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                SelectionMarker(selected)
+            }
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { actions() }
+        actions()
     }
 }
 

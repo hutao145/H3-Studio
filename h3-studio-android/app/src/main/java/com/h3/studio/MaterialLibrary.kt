@@ -14,6 +14,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import java.io.Serializable
 import kotlinx.coroutines.CancellationException
@@ -34,7 +36,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 internal data class Library(val source: String, val project: String) : Serializable
 internal data class LibraryContents(val library: Library, val entries: List<JSONObject>)
 
-private class LibraryItem(val index: Int, val record: JSONObject, source: String) {
+private class LibraryItem(val record: JSONObject, source: String) {
     val identity = if (source == "segments" || source == "uploads") record.get("segment_id").toString()
         else listOf(record.optString("type", "input"), record.optString("subfolder"), record.optString("filename")).joinToString("/")
     private val names = when (source) {
@@ -51,7 +53,7 @@ internal fun ReferenceLibrary(kind: String) {
     val project = Store.libraryProject(kind)
     var projectsRead by remember(kind, Store.server) { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
-    var added by key(Store.server, kind, project, Store.libraryVersion) {
+    var added by key(Store.server, kind, project) {
         rememberSaveable { mutableStateOf(arrayOf<String>()) }
     }
     LibraryGrid(Library(kind, project), columns = 3, projectsRead = projectsRead, header = {
@@ -68,13 +70,15 @@ internal fun ReferenceLibrary(kind: String) {
                 } finally { saving = false }
             }
         })
-    }) { item, enabled ->
-        val selected = enabled && item.identity in added
+    }) { item, enabled, selection ->
+        val addedAlready = item.identity in added
         val cover = remember(item.record) { if (kind == "image") Store.api.thumb(item.record) else null }
-        Thumb(cover, if (selected) "已添加" else item.name, selected, enabled = enabled && !selected) {
-            val card = item.record.copy().put("name", item.name)
-            if (kind == "image") Store.addImages(Store.mode, listOf(card)) else Store.addAudio(Store.mode, card)
-            added += item.identity
+        LibraryTile(item, cover, if (addedAlready) "已添加" else item.name, enabled, selection, addedAlready) {
+            if (!addedAlready) {
+                val card = item.record.copy().put("name", item.name)
+                if (kind == "image") Store.addImages(Store.mode, listOf(card)) else Store.addAudio(Store.mode, card)
+                added += item.identity
+            }
         }
     }
 }
@@ -92,15 +96,42 @@ internal fun VideoLibrary() {
     }, actions = {
         TextButton(text = "导入视频", onClick = { Ui.open("source:video") })
         TextButton(text = "刷新", onClick = { Store.libraryVersion++ })
-    }) { item, enabled ->
+    }) { item, enabled, selection ->
         val record = item.record
         val cover = record.optString("cover_url").ifEmpty { record.optString("thumbnail_url") }
-        Thumb(cover.takeIf { it.isNotEmpty() }?.let { Store.api.absolute(it) }, item.name, enabled = enabled) {
-            if (record.optBoolean("missing_file")) { Store.message = "原视频已不在电脑上，请重新导入"; return@Thumb }
+        LibraryTile(item, cover.takeIf { it.isNotEmpty() }?.let { Store.api.absolute(it) }, item.name, enabled, selection) {
+            if (record.optBoolean("missing_file")) { Store.message = "原视频已不在电脑上，请重新导入"; return@LibraryTile }
             Store.addVideo(Store.mode, Store.videoCard(record, project, source))
             Store.message = "已选用视频"
             Ui.close()
         }
+    }
+}
+
+@Composable
+private fun LibraryTile(
+    item: LibraryItem,
+    cover: String?,
+    name: String,
+    enabled: Boolean,
+    selection: MultiSelection,
+    added: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val haptic = LocalHapticFeedback.current
+    Box {
+        Thumb(
+            cover, name, selected = added && !selection.active, enabled = enabled && !selection.busy,
+            onLongClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                if (selection.active) selection.toggle(item.identity) else selection.start(item.identity)
+            },
+            onClick = { if (selection.active) selection.toggle(item.identity) else onClick() },
+        )
+        if (selection.active) SelectionMarker(
+            selected = item.identity in selection.keys,
+            modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
+        )
     }
 }
 
@@ -111,18 +142,19 @@ private fun LibraryGrid(
     projectsRead: Boolean,
     header: @Composable () -> Unit,
     actions: @Composable () -> Unit,
-    tile: @Composable (LibraryItem, Boolean) -> Unit,
+    tile: @Composable (LibraryItem, Boolean, MultiSelection) -> Unit,
 ) = key(Store.server) {
     val version = Store.libraryVersion
-    val cache = LocalLibrarySession.current.contents
+    val session = LocalLibrarySession.current
+    val cache = session.contents
     var lastLibrary by rememberSaveable { mutableStateOf<Library?>(null) }
     var previous by remember { mutableStateOf(lastLibrary?.let { cache[it] }) }
     var query by rememberSaveable { mutableStateOf<String?>(null) }
     var failure by remember(target, version) { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
-    var managing by rememberSaveable(target) { mutableStateOf(false) }
+    val selection = rememberMultiSelection(Store.server, target)
     val grid = rememberLazyGridState()
-    LaunchedEffect(target, version, retry) {
+    LaunchedEffect(target, version, retry, session) {
         if (lastLibrary != target) query = null
         if (target.project.isBlank()) return@LaunchedEffect
         failure = null
@@ -130,8 +162,10 @@ private fun LibraryGrid(
             try {
                 val entries = loadLibrary(target)
                 val cached = cache[target]
-                val contents = if (cached?.entries?.map { it.toString() } == entries.map { it.toString() }) cached
-                    else LibraryContents(target, entries).also { cache[target] = it }
+                val contents = if (cached != null && cached.entries.map { it.toString() } == entries.map { it.toString() }) cached
+                    else LibraryContents(target, entries)
+                selection.retain(entries.map { LibraryItem(it, target.source).identity }.toSet())
+                cache[target] = contents
                 if (lastLibrary != null && lastLibrary != target) grid.requestScrollToItem(0)
                 lastLibrary = target
                 previous = contents
@@ -143,14 +177,15 @@ private fun LibraryGrid(
     }
     val current = cache[target]
     val pending = current == null && failure == null && (target.project.isNotBlank() || !projectsRead)
-    val shown = current ?: previous.takeIf { pending }
+    val shown = current ?: previous.takeIf { target.project.isNotBlank() || !projectsRead }
     val activeQuery = query.takeIf { lastLibrary == target }
     // 切库时旧缩略图保留原来的筛选，直到新库读好。
     val shownQuery = if (shown != null && shown.library != target) remember(shown) { query } else activeQuery
     val keyword = shownQuery.orEmpty().trim()
     val items = remember(shown) {
-        shown?.entries?.mapIndexed { index, record -> LibraryItem(index, record, shown.library.source) }.orEmpty()
+        shown?.entries?.map { record -> LibraryItem(record, shown.library.source) }?.distinctBy { it.identity }.orEmpty()
     }
+    val itemsByKey = remember(items) { items.associateBy { it.identity } }
     val matches = remember(items, keyword) { if (keyword.isEmpty()) items else items.filter { it.matches(keyword) } }
     fun changeQuery(next: String?) {
         if (next.orEmpty().trim() != query.orEmpty().trim()) grid.requestScrollToItem(0)
@@ -175,16 +210,21 @@ private fun LibraryGrid(
                             contentDescription = if (activeQuery == null) "搜索素材" else "收起搜索", modifier = Modifier.size(22.dp))
                     }
                 }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("${matches.size} 个素材", modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                    TextButton(text = if (managing) "完成管理" else "管理", enabled = current != null,
-                        onClick = { managing = !managing })
+                SelectionToolbar(
+                    selection = selection,
+                    visibleKeys = if (current != null) matches.map { it.identity } else emptyList(),
+                    status = if (failure != null) "读取失败" else "${matches.size} 个素材",
+                    deleteSummary = if (target.source in listOf("image", "audio")) "从电脑素材库中删除所选引用，两端列表同步更新。原文件和已添加的创作参考保留。"
+                        else "将删除电脑素材库中的所选视频及其库内文件，无法恢复。已导入视频的外部源文件保留。",
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { itemsByKey[it]?.name ?: it },
+                ) { identity ->
+                    Store.deleteLibraryItem(target, itemsByKey.getValue(identity).record)
                 }
             }
             Box(Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp)) {
                 when {
-                    failure != null -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                    failure != null && shown == null -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(failure.orEmpty(), color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                         TextButton(text = "重试", onClick = { retry++ })
                     }
@@ -194,16 +234,8 @@ private fun LibraryGrid(
                         contentPadding = PaddingValues(bottom = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        items(matches, key = { "${shown.library.source}/${shown.library.project}/${it.identity}/${it.index}" }) { item ->
-                            Column {
-                                tile(item, current != null && !managing)
-                                if (managing) DeleteAction(
-                                    name = item.name,
-                                    summary = if (target.source in listOf("image", "audio")) "从电脑素材库中删除此引用，两端列表同步更新。原文件和已添加的创作参考保留。"
-                                        else "将删除电脑素材库中的这个视频及其库内文件，无法恢复。已导入视频的外部源文件保留。",
-                                    enabled = current != null,
-                                ) { Store.deleteLibraryItem(target, item.record) }
-                            }
+                        items(matches, key = { "${shown.library.source}/${shown.library.project}/${it.identity}" }) { item ->
+                            tile(item, current != null, selection)
                         }
                     }
                     pending -> InfiniteProgressIndicator(modifier = Modifier.align(Alignment.Center).size(24.dp))

@@ -15,10 +15,10 @@ import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
 import org.json.JSONObject
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButton
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -32,41 +32,62 @@ internal fun DeleteAction(
     var show by remember(name, Store.server) { mutableStateOf(false) }
     var deleting by remember(name, Store.server) { mutableStateOf(false) }
     var error by remember(name, Store.server) { mutableStateOf<String?>(null) }
+    ArrowPreference(title = "删除", enabled = enabled && !deleting, onClick = { error = null; show = true })
+    DeleteConfirmation(
+        show = show,
+        title = "删除「$name」？",
+        summary = summary,
+        deleting = deleting,
+        error = error,
+        onDismiss = { show = false },
+        onConfirm = {
+            deleting = true
+            error = null
+            Store.launch {
+                try {
+                    delete()
+                    show = false
+                    onDeleted()
+                    Store.message = "已删除「$name」"
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    error = failure.message ?: "删除失败，请重试"
+                } finally {
+                    deleting = false
+                }
+            }
+        },
+    )
+}
+
+@Composable
+internal fun DeleteConfirmation(
+    show: Boolean,
+    title: String,
+    summary: String,
+    deleting: Boolean,
+    error: String?,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
     val occupied = Store.busy || Store.uploading || Store.running > 0 || Store.pending.isNotEmpty()
-    TextButton(text = "删除", enabled = enabled && !deleting, onClick = { error = null; show = true })
     GlassDialog(
         show = show,
         backdrop = LocalMenuBackdrop.current,
-        onDismissRequest = { if (!deleting) show = false },
-        title = "删除「$name」？",
+        onDismissRequest = { if (!deleting) onDismiss() },
+        title = title,
         summary = summary,
     ) {
         if (occupied) Text("请等待当前生成、排队和上传完成后再删除。", modifier = Modifier.padding(bottom = 12.dp))
         error?.let { Text(it, color = MiuixTheme.colorScheme.error, modifier = Modifier.padding(bottom = 12.dp)) }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            GlassDialogButton(onClick = { show = false }, enabled = !deleting, modifier = Modifier.weight(1f)) { Text("取消") }
+            GlassDialogButton(onClick = onDismiss, enabled = !deleting, modifier = Modifier.weight(1f)) { Text("取消") }
             GlassDialogButton(
                 enabled = !deleting && !occupied && Store.connected,
                 role = GlassDialogButtonRole.Destructive,
                 modifier = Modifier.weight(1f),
-                onClick = {
-                    deleting = true
-                    error = null
-                    Store.launch {
-                        try {
-                            delete()
-                            show = false
-                            onDeleted()
-                            Store.message = "已删除「$name」"
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (failure: Exception) {
-                            error = failure.message ?: "删除失败，请重试"
-                        } finally {
-                            deleting = false
-                        }
-                    }
-                },
+                onClick = onConfirm,
             ) { Text(if (deleting) "正在删除…" else "确认删除") }
         }
     }

@@ -118,7 +118,7 @@ internal fun VideoJoinScreen() {
     var showProjectPicker by rememberSaveable(Store.server, kind) { mutableStateOf(false) }
     var projectRetry by remember { mutableIntStateOf(0) }
     val projectVersion = Store.projectVersion
-    var projects by remember(Store.server, kind, projectVersion) { mutableStateOf<List<NamedChoice>>(emptyList()) }
+    var projects by remember(Store.server, kind) { mutableStateOf<List<NamedChoice>>(emptyList()) }
     var project by rememberSaveable(Store.server, kind) { mutableStateOf("") }
     var projectError by remember(Store.server, kind, projectVersion) { mutableStateOf<String?>(null) }
     var loadingProjects by remember(Store.server, kind, projectVersion) { mutableStateOf(true) }
@@ -238,12 +238,8 @@ internal fun VideoJoinScreen() {
                 loading = loadingProjects,
                 error = projectError,
                 onRetry = { projectRetry++ },
-                itemActions = { choice ->
-                    DeleteAction(name = choice.name, summary = VideoProjectDeleteSummary, onDeleted = {
-                        projects = projects.filterNot { it.name == choice.name }
-                        if (project == choice.name) project = projects.firstOrNull()?.name.orEmpty()
-                    }) { Store.deleteVideoProject(choice.name) }
-                },
+                deleteSummary = VideoProjectDeleteSummary,
+                onDelete = { name -> Store.deleteVideoProject(name) },
             )
         }
     }

@@ -112,6 +112,8 @@ internal fun LibraryDirectory(scope: String, onDone: () -> Unit) {
     val jobs = rememberCoroutineScope()
     var creating by remember(directory) { mutableStateOf(false) }
     var createError by remember(directory) { mutableStateOf<String?>(null) }
+    var choices by remember(Store.server, scope) { mutableStateOf<List<NamedChoice>>(emptyList()) }
+    LaunchedEffect(directory.choices) { directory.choices?.let { choices = it } }
     LaunchedEffect(directory) {
         directory.load()
         while (true) {
@@ -124,7 +126,7 @@ internal fun LibraryDirectory(scope: String, onDone: () -> Unit) {
         onDone()
     }
     NamePicker(
-        choices = directory.choices.orEmpty(), selected = Store.libraryProject(scope),
+        choices = choices, selected = Store.libraryProject(scope),
         searchLabel = if (scope == "segments") "搜索片段库名称" else "搜索或输入新库名",
         emptyText = if (scope == "segments") "暂无片段库" else "暂无素材库",
         loading = directory.choices == null && directory.error == null,
@@ -149,16 +151,11 @@ internal fun LibraryDirectory(scope: String, onDone: () -> Unit) {
             }
         }),
         creating = creating,
-        itemActions = { choice ->
-            DeleteAction(
-                name = choice.name,
-                summary = when (scope) {
-                    "image", "audio" -> "将删除电脑上的此素材库及其素材列表，原文件会保留。删除后不可恢复。"
-                    else -> "将删除电脑上此库托管的素材、列表及缓存，外部原文件会保留。删除后不可恢复。"
-                },
-                enabled = !creating,
-            ) { Store.deleteLibraryProject(scope, choice.name) }
+        deleteSummary = when (scope) {
+            "image", "audio" -> "将删除电脑上的所选素材库及其素材列表，原文件会保留。删除后不可恢复。"
+            else -> "将删除电脑上所选库托管的素材、列表及缓存，外部原文件会保留。删除后不可恢复。"
         },
+        onDelete = { name -> Store.deleteLibraryProject(scope, name) },
     )
 }
 

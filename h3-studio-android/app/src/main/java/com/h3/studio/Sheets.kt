@@ -14,6 +14,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -79,6 +80,8 @@ import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 object Ui {
+    var selectedClip: JSONObject? = null
+    var selectedClipProject = ""
     private var stack by mutableStateOf(emptyList<String>())
     val sheet get() = stack.lastOrNull()
     val depth get() = stack.size
@@ -115,12 +118,13 @@ private val TITLES = mapOf(
     "clear" to "清空描述？", "refs" to "角色图片", "stop" to "停止当前生成？",
     "source:audio" to "添加音频", "library:audio" to "音频素材库",
     "result-projects" to "选择项目", "browse-clips" to "项目片段", "submission-error" to "提交失败", "output-actions" to "作品操作",
+    "clip-actions" to "片段操作",
 )
 
 @Composable
 fun Sheets(backdrop: LayerBackdrop?, onDismissFinished: () -> Unit) {
     var shown by remember { mutableStateOf(SheetPage("", 0)) }
-    val projectsByServer = remember(Store.projectVersion) { mutableStateMapOf<String, List<NamedChoice>>() }
+    val projectsByServer = remember { mutableStateMapOf<String, List<NamedChoice>>() }
     val sheet = Ui.sheet
     val sheetHeight = (LocalConfiguration.current.screenHeightDp - 160).coerceAtLeast(240).dp
     if (sheet != null) shown = SheetPage(sheet, Ui.depth)
@@ -212,6 +216,7 @@ fun Sheets(backdrop: LayerBackdrop?, onDismissFinished: () -> Unit) {
                     shown == "browse-clips" -> ResultsProjectClips()
                     shown == "result-projects" -> ResultsProjectPicker()
                     shown == "output-actions" -> OutputActions()
+                    shown == "clip-actions" -> Ui.selectedClip?.let { ProjectClipActions(it, Ui.selectedClipProject) }
                     shown == "tokens" -> Tokens()
                     shown == "clear" -> Confirm("清空") { Store.edit { put("prompt", "") } }
                     shown == "stop" -> Confirm("停止生成") { Store.stop() }
@@ -249,8 +254,8 @@ private fun Confirm(action: String, onConfirm: () -> Unit) {
 }
 
 @Composable
-fun Thumb(url: String?, name: String, selected: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
-    Column(Modifier.clickable(enabled = enabled, onClick = onClick)) {
+fun Thumb(url: String?, name: String, selected: Boolean = false, enabled: Boolean = true, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+    Column(Modifier.combinedClickable(enabled = enabled, hapticFeedbackEnabled = false, onLongClick = onLongClick, onClick = onClick)) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp))
                 .background(MiuixTheme.colorScheme.surfaceContainerHigh)
@@ -274,9 +279,11 @@ private fun Projects(projectsByServer: SnapshotStateMap<String, List<NamedChoice
         } else projects.orEmpty()
     }
     var failure by remember(server, Store.projectVersion) { mutableStateOf<String?>(null) }
+    var loading by remember(server, Store.projectVersion) { mutableStateOf(true) }
     var retry by remember { mutableIntStateOf(0) }
     LaunchedEffect(server, Store.projectVersion, retry) {
         failure = null
+        loading = true
         try {
             val response = Store.api.get("/amiaomiao_h3/clip_bin/projects", "asset_kind" to "stage_dual")
             projectsByServer[server] = withContext(Dispatchers.Default) { response.videoProjectChoices() }
@@ -284,7 +291,7 @@ private fun Projects(projectsByServer: SnapshotStateMap<String, List<NamedChoice
             throw cancelled
         } catch (e: Exception) {
             failure = e.localizedMessage ?: "读取项目失败"
-        }
+        } finally { loading = false }
     }
     fun choose(project: String) {
         if (project != currentProject) {
@@ -301,17 +308,13 @@ private fun Projects(projectsByServer: SnapshotStateMap<String, List<NamedChoice
         emptyText = "暂无项目",
         onChoose = ::choose,
         modifier = Modifier.fillMaxWidth().height(ProjectPickerHeight),
-        loading = projects == null && failure == null,
+        loading = loading,
         error = failure,
         onRetry = { retry++ },
         onCreate = ::choose,
-        itemActions = { choice ->
-            if (projects.orEmpty().any { it.name == choice.name }) {
-                DeleteAction(name = choice.name, summary = VideoProjectDeleteSummary,
-                    onDeleted = { projectsByServer[server] = projects.orEmpty().filterNot { it.name == choice.name } },
-                ) { Store.deleteVideoProject(choice.name) }
-            }
-        },
+        deleteSummary = VideoProjectDeleteSummary,
+        canDelete = { choice -> projects.orEmpty().any { it.name == choice.name } },
+        onDelete = { name -> Store.deleteVideoProject(name) },
     )
 }
 

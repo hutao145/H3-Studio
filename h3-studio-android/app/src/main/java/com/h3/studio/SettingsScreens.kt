@@ -124,6 +124,6 @@ fun LazyListScope.helpPage() {
     section("素材与作品", "media-help") {
         BasicComponent(title = "添加素材", summary = "点素材库名称可搜索或新建库，再从手机或电脑导入。视频可按已裁切片段或已导入视频查找。")
         BasicComponent(title = "移除作品", summary = "点作品的更多 → 从作品页移除，只隐藏本机展示，不删除电脑原文件。已移除页可恢复最近历史中仍存在的作品。")
-        BasicComponent(title = "删除电脑数据", summary = "素材库点管理后删除；作品点更多 → 删除；项目列表可删除整个项目。删除前会说明范围。图片、音频库删除引用并保留原文件，视频与作品删除电脑文件，无法恢复。")
+        BasicComponent(title = "删除电脑数据", summary = "长按素材、项目或片段进入多选，勾选后点工具栏删除；作品点更多 → 删除。片段的保存、接续和提升画质也在更多中。删除前会说明范围，图片与音频库保留原文件。")
     }
 }
