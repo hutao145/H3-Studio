@@ -1,0 +1,167 @@
+package com.h3.studio
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import org.json.JSONArray
+import org.json.JSONObject
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+@Composable
+internal fun DeleteAction(
+    name: String,
+    summary: String,
+    enabled: Boolean = true,
+    onDeleted: () -> Unit = {},
+    delete: suspend () -> Unit,
+) {
+    var show by remember(name, Store.server) { mutableStateOf(false) }
+    var deleting by remember(name, Store.server) { mutableStateOf(false) }
+    var error by remember(name, Store.server) { mutableStateOf<String?>(null) }
+    val occupied = Store.busy || Store.uploading || Store.running > 0 || Store.pending.isNotEmpty()
+    TextButton(text = "删除", enabled = enabled && !deleting, onClick = { error = null; show = true })
+    GlassDialog(
+        show = show,
+        backdrop = LocalMenuBackdrop.current,
+        onDismissRequest = { if (!deleting) show = false },
+        title = "删除「$name」？",
+        summary = summary,
+    ) {
+        if (occupied) Text("请等待当前生成、排队和上传完成后再删除。", modifier = Modifier.padding(bottom = 12.dp))
+        error?.let { Text(it, color = MiuixTheme.colorScheme.error, modifier = Modifier.padding(bottom = 12.dp)) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            GlassDialogButton(onClick = { show = false }, enabled = !deleting, modifier = Modifier.weight(1f)) { Text("取消") }
+            GlassDialogButton(
+                enabled = !deleting && !occupied && Store.connected,
+                role = GlassDialogButtonRole.Destructive,
+                modifier = Modifier.weight(1f),
+                onClick = {
+                    deleting = true
+                    error = null
+                    Store.launch {
+                        try {
+                            delete()
+                            show = false
+                            onDeleted()
+                            Store.message = "已删除「$name」"
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            error = failure.message ?: "删除失败，请重试"
+                        } finally {
+                            deleting = false
+                        }
+                    }
+                },
+            ) { Text(if (deleting) "正在删除…" else "确认删除") }
+        }
+    }
+}
+
+internal suspend fun Store.requireIdleForDeletion() {
+    val queue = api.get("/queue")
+    check(queue.getJSONArray("queue_running").length() == 0 && queue.getJSONArray("queue_pending").length() == 0 && !busy && !uploading) {
+        "电脑仍有生成、排队或上传任务，请完成后再删除。"
+    }
+}
+
+internal suspend fun Store.deleteVideoProject(project: String) {
+    requireIdleForDeletion()
+    api.post("/amiaomiao_h3/clip_bin/project/delete", JSONObject().put("project", project).put("confirm", project))
+    MODES.filter { it != "image" && form(it).optString("project") == project }.forEach { target ->
+        edit(target) { put("project", "").put("action", "new").put("selection", "latest").put("refine", "").put("revision", "") }
+    }
+    clips = emptyList()
+    outputs = outputs.filterNot { it.second.project == project }
+    projectVersion++
+    launch { refreshResults() }
+}
+
+internal suspend fun Store.deleteProjectClip(project: String, clip: JSONObject) {
+    requireIdleForDeletion()
+    val clipId = clip.getString("clip_id")
+    api.post("/amiaomiao_h3/clip_bin/delete", JSONObject().put("project", project).put("clip_id", clipId))
+    MODES.filter { it != "image" && form(it).optString("project") == project }.forEach { target ->
+        if (form(target).optString("selection") == clipId || form(target).optString("refine") == clipId) {
+            edit(target) { put("action", "new").put("selection", "latest").put("refine", "").put("revision", "") }
+        }
+    }
+    clips = clips.filterNot { it.optString("clip_id") == clipId && it.optString("project_name") == project }
+    outputs = outputs.filterNot { it.second.project == project && it.second.clipId == clipId }
+    projectVersion++
+    launch { refreshResults() }
+}
+
+internal suspend fun Store.deleteLibraryProject(scope: String, project: String) {
+    requireIdleForDeletion()
+    api.post("/amiaomiao_h3/lvm/project/delete", JSONObject().put("scope", scope).put("project", project).put("confirm", project))
+    if (libraryProject(scope) == project) selectLibrary(scope, "")
+    if (scope == "uploads" || scope == "segments") removeLibraryVideos(scope, project)
+    libraryVersion++
+}
+
+internal suspend fun Store.deleteLibraryItem(library: Library, record: JSONObject) {
+    requireIdleForDeletion()
+    val (source, project) = library
+    if (source == "uploads" || source == "segments") {
+        api.post(
+            if (source == "uploads") "/amiaomiao_h3/lvm/uploads/delete" else "/amiaomiao_h3/lvm/delete",
+            JSONObject().put("project", project).put("segment_id", record.get("segment_id")),
+        )
+        removeLibraryVideos(source, project, record.get("segment_id").toString())
+    } else {
+        val saved = api.get("/amiaomiao_h3/lvm/ref_presets", "kind" to source, "project" to project, "strict" to 1)
+        val entries = saved.cards("references").filterNot { sameReference(it, record) }
+        api.post("/amiaomiao_h3/lvm/ref_presets", JSONObject().put("kind", source).put("project", project)
+            .put("entries", JSONArray(entries)).put("expected_revision", saved.opt("revision") ?: JSONObject.NULL))
+    }
+    libraryVersion++
+}
+
+private fun sameReference(first: JSONObject, second: JSONObject) =
+    first.optString("filename") == second.optString("filename") &&
+        first.optString("subfolder") == second.optString("subfolder") &&
+        first.optString("type", "input") == second.optString("type", "input")
+
+private fun Store.removeLibraryVideos(source: String, project: String, segmentId: String? = null) {
+    MODES.forEach { target ->
+        val videos = form(target).cards("videos")
+        val retained = videos.filterNot { card ->
+            card.optString("source") == source && card.optString("project") == project &&
+                (segmentId == null || card.optString("segment_id") == segmentId)
+        }
+        if (retained.size != videos.size) edit(target) { put("videos", JSONArray(retained)) }
+    }
+}
+
+internal suspend fun Store.deleteOutput(output: Output) {
+    if (output.clipId.isNotBlank() && output.project.isNotBlank()) {
+        deleteProjectClip(output.project, JSONObject().put("clip_id", output.clipId))
+    } else {
+        requireIdleForDeletion()
+        check(api.get("/h3-phone/files/capabilities").optBoolean("output_delete")) {
+            "请更新电脑端 H3 Phone Files 插件并重启 ComfyUI 后再删除作品。"
+        }
+        api.post("/h3-phone/output/delete", JSONObject().put("filename", output.filename)
+            .put("subfolder", output.subfolder).put("type", output.type))
+        outputs = outputs.filterNot { (_, existing) ->
+            existing.filename == output.filename && existing.subfolder == output.subfolder && existing.type == output.type
+        }
+        libraryVersion++
+        launch { refreshResults() }
+    }
+}

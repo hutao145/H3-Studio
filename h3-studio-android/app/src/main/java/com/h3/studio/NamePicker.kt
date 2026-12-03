@@ -68,6 +68,7 @@ internal fun NamePicker(
     choices: List<NamedChoice>, selected: String, searchLabel: String, emptyText: String, onChoose: (String) -> Unit,
     modifier: Modifier = Modifier, loading: Boolean = false, error: String? = null, onRetry: (() -> Unit)? = null,
     onCreate: ((String) -> Unit)? = null, creating: Boolean = false,
+    itemActions: @Composable (NamedChoice) -> Unit = {},
 ) {
     var query by rememberSaveable(searchLabel) { mutableStateOf("") }
     val term = query.trim()
@@ -111,11 +112,14 @@ internal fun NamePicker(
             }
             items(matches, key = { it.name }) { choice ->
                 val isCurrent = choice.name == selected
-                RadioButtonPreference(
-                    title = choice.name, summary = choice.summary.ifEmpty { null }, selected = isCurrent, enabled = !creating,
-                    modifier = Modifier.semantics { this.selected = isCurrent }, radioButtonLocation = RadioButtonLocation.End,
-                    onClick = { focus.clearFocus(); onChoose(choice.name) },
-                )
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButtonPreference(
+                        title = choice.name, summary = choice.summary.ifEmpty { null }, selected = isCurrent, enabled = !creating,
+                        modifier = Modifier.weight(1f).semantics { this.selected = isCurrent }, radioButtonLocation = RadioButtonLocation.End,
+                        onClick = { focus.clearFocus(); onChoose(choice.name) },
+                    )
+                    itemActions(choice)
+                }
             }
         }
     }

@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -46,8 +47,7 @@ internal class LibraryIndex(private val scope: String) {
 
     // The source row and the directory can both be on screen during a sheet transition.
     suspend fun load(retry: Boolean = false) = lock.withLock {
-        if (choices != null || (error != null && !retry)) return@withLock
-        error = null
+        if (!retry && (choices != null || error != null)) return@withLock
         try {
             val projects = Store.api.get("/amiaomiao_h3/lvm/projects", "scope" to scope).cards("projects")
             val entries = projects.map { project ->
@@ -64,7 +64,8 @@ internal class LibraryIndex(private val scope: String) {
                 val first = entries.firstOrNull()?.name.orEmpty()
                 if (first != selected) Store.selectLibrary(scope, first)
             }
-            choices = entries
+            if (choices != entries) choices = entries
+            error = null
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
@@ -79,6 +80,11 @@ internal fun LibraryPicker(scope: String, onProjectsRead: () -> Unit = {}) {
     LaunchedEffect(directory) {
         directory.load()
         onProjectsRead()
+        while (true) {
+            delay(5_000)
+            directory.load(retry = true)
+            onProjectsRead()
+        }
     }
     val selected = Store.libraryProject(scope)
     val current = remember(directory.choices, selected) { directory.choices?.find { it.name == selected } }
@@ -106,7 +112,13 @@ internal fun LibraryDirectory(scope: String, onDone: () -> Unit) {
     val jobs = rememberCoroutineScope()
     var creating by remember(directory) { mutableStateOf(false) }
     var createError by remember(directory) { mutableStateOf<String?>(null) }
-    LaunchedEffect(directory) { directory.load() }
+    LaunchedEffect(directory) {
+        directory.load()
+        while (true) {
+            delay(5_000)
+            directory.load(retry = true)
+        }
+    }
     fun choose(name: String) {
         Store.selectLibrary(scope, name)
         onDone()
@@ -137,6 +149,16 @@ internal fun LibraryDirectory(scope: String, onDone: () -> Unit) {
             }
         }),
         creating = creating,
+        itemActions = { choice ->
+            DeleteAction(
+                name = choice.name,
+                summary = when (scope) {
+                    "image", "audio" -> "将删除电脑上的此素材库及其素材列表，原文件会保留。删除后不可恢复。"
+                    else -> "将删除电脑上此库托管的素材、列表及缓存，外部原文件会保留。删除后不可恢复。"
+                },
+                enabled = !creating,
+            ) { Store.deleteLibraryProject(scope, choice.name) }
+        },
     )
 }
 

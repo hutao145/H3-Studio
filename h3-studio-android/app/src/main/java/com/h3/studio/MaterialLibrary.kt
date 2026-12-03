@@ -17,6 +17,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import java.io.Serializable
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import org.json.JSONObject
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -33,6 +35,8 @@ internal data class Library(val source: String, val project: String) : Serializa
 internal data class LibraryContents(val library: Library, val entries: List<JSONObject>)
 
 private class LibraryItem(val index: Int, val record: JSONObject, source: String) {
+    val identity = if (source == "segments" || source == "uploads") record.get("segment_id").toString()
+        else listOf(record.optString("type", "input"), record.optString("subfolder"), record.optString("filename")).joinToString("/")
     private val names = when (source) {
         "segments", "uploads" -> listOf(record.optString("original_name"), record.optString("label"), record.optString("tag"))
             .filter { it.isNotEmpty() }.ifEmpty { listOf("视频 ${record.optInt("segment_id")}") }
@@ -48,7 +52,7 @@ internal fun ReferenceLibrary(kind: String) {
     var projectsRead by remember(kind, Store.server) { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var added by key(Store.server, kind, project, Store.libraryVersion) {
-        rememberSaveable { mutableStateOf(intArrayOf()) }
+        rememberSaveable { mutableStateOf(arrayOf<String>()) }
     }
     LibraryGrid(Library(kind, project), columns = 3, projectsRead = projectsRead, header = {
         LibraryPicker(kind) { projectsRead = true }
@@ -65,12 +69,12 @@ internal fun ReferenceLibrary(kind: String) {
             }
         })
     }) { item, enabled ->
-        val selected = enabled && item.index in added
+        val selected = enabled && item.identity in added
         val cover = remember(item.record) { if (kind == "image") Store.api.thumb(item.record) else null }
         Thumb(cover, if (selected) "已添加" else item.name, selected, enabled = enabled && !selected) {
             val card = item.record.copy().put("name", item.name)
             if (kind == "image") Store.addImages(Store.mode, listOf(card)) else Store.addAudio(Store.mode, card)
-            added += item.index
+            added += item.identity
         }
     }
 }
@@ -116,18 +120,26 @@ private fun LibraryGrid(
     var query by rememberSaveable { mutableStateOf<String?>(null) }
     var failure by remember(target, version) { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
+    var managing by rememberSaveable(target) { mutableStateOf(false) }
     val grid = rememberLazyGridState()
     LaunchedEffect(target, version, retry) {
         if (lastLibrary != target) query = null
         if (target.project.isBlank()) return@LaunchedEffect
         failure = null
-        try {
-            val contents = cache[target] ?: LibraryContents(target, loadLibrary(target)).also { cache[target] = it }
-            if (lastLibrary != null && lastLibrary != target) grid.requestScrollToItem(0)
-            lastLibrary = target
-            previous = contents
-        } catch (cancelled: CancellationException) { throw cancelled }
-        catch (e: Exception) { failure = e.message ?: "读取素材库失败" }
+        while (isActive) {
+            try {
+                val entries = loadLibrary(target)
+                val cached = cache[target]
+                val contents = if (cached?.entries?.map { it.toString() } == entries.map { it.toString() }) cached
+                    else LibraryContents(target, entries).also { cache[target] = it }
+                if (lastLibrary != null && lastLibrary != target) grid.requestScrollToItem(0)
+                lastLibrary = target
+                previous = contents
+                failure = null
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (e: Exception) { failure = e.message ?: "读取素材库失败" }
+            delay(5000)
+        }
     }
     val current = cache[target]
     val pending = current == null && failure == null && (target.project.isNotBlank() || !projectsRead)
@@ -163,6 +175,12 @@ private fun LibraryGrid(
                             contentDescription = if (activeQuery == null) "搜索素材" else "收起搜索", modifier = Modifier.size(22.dp))
                     }
                 }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${matches.size} 个素材", modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    TextButton(text = if (managing) "完成管理" else "管理", enabled = current != null,
+                        onClick = { managing = !managing })
+                }
             }
             Box(Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp)) {
                 when {
@@ -176,8 +194,16 @@ private fun LibraryGrid(
                         contentPadding = PaddingValues(bottom = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        items(matches, key = { "${shown.library.source}/${shown.library.project}/${it.index}" }) { item ->
-                            tile(item, current != null)
+                        items(matches, key = { "${shown.library.source}/${shown.library.project}/${it.identity}/${it.index}" }) { item ->
+                            Column {
+                                tile(item, current != null && !managing)
+                                if (managing) DeleteAction(
+                                    name = item.name,
+                                    summary = if (target.source in listOf("image", "audio")) "从电脑素材库中删除此引用，两端列表同步更新。原文件和已添加的创作参考保留。"
+                                        else "将删除电脑素材库中的这个视频及其库内文件，无法恢复。已导入视频的外部源文件保留。",
+                                    enabled = current != null,
+                                ) { Store.deleteLibraryItem(target, item.record) }
+                            }
                         }
                     }
                     pending -> InfiniteProgressIndicator(modifier = Modifier.align(Alignment.Center).size(24.dp))
@@ -194,9 +220,11 @@ private fun LibraryGrid(
 
 private suspend fun loadLibrary(library: Library): List<JSONObject> {
     val (source, project) = library
+    val projects = Store.api.get("/amiaomiao_h3/lvm/projects", "scope" to source).cards("projects")
+    if (projects.none { it.optString("name") == project }) return emptyList()
     return when (source) {
         "segments", "uploads" -> Store.api.get("/amiaomiao_h3/lvm/$source", "project" to project)
             .cards(if (source == "uploads") "videos" else "segments")
-        else -> Store.api.get("/amiaomiao_h3/lvm/ref_presets", "kind" to source, "project" to project).cards("references")
+        else -> Store.api.get("/amiaomiao_h3/lvm/ref_presets", "kind" to source, "project" to project, "strict" to 1).cards("references")
     }
 }

@@ -1,6 +1,6 @@
 # H3 创作工作区
 
-Miuix 风格的 ComfyUI Android 客户端，当前版本 `0.120`。可在「设置 → 外观个性化」切换深浅色与液态玻璃底栏。iOS 底栏镜片同时采样页面材质与主题色的图标和文字，滑过图标或文字边缘时，只有盖住的笔画部分着色并弯曲。
+Miuix 风格的 ComfyUI Android 客户端，当前版本 `0.121`。可在「设置 → 外观个性化」切换深浅色与液态玻璃底栏。iOS 底栏镜片同时采样页面材质与主题色的图标和文字，滑过图标或文字边缘时，只有盖住的笔画部分着色并弯曲。
 
 - `h3-studio-android/`：App 源码、内置工作流、Gradle Wrapper 和开发说明。
 - `build.ps1`：本机构建入口，调用 Android 项目的 `dev.ps1 build`。
@@ -29,7 +29,7 @@ APK、调试截图、构建日志、Gradle/Kotlin 缓存、本机 SDK 配置、�
 
 ## 范围与恢复
 
-此仓库只管理 Android 工作区。`E:\AI\ai projects\comfyui codex` 中的网页和独立服务端插件，以及 ComfyUI 安装目录、模型和素材库，都不在本仓库中；恢复 App 提交不会恢复这些外部内容。
+此仓库管理 Android 工作区，以及 `distribution` 中的配套电脑插件源码与补丁。ComfyUI 安装目录、模型和素材库仍在仓库外；恢复 App 提交不会恢复外部文件或已删除的素材。电脑插件更新说明见 `distribution/README.md`。
 
 换电脑后需重新配置 Android SDK/JDK 21。当前开发脚本使用 `D:\ctrl\Android\jdk-21`，`gradle.properties` 使用本机 `D:\ctrl\Android` SDK 路径，`local.properties` 不跟踪；签名密钥也需要另行安全备份，才能保持同签名覆盖安装。
 

@@ -100,6 +100,7 @@ object Ui {
 private data class SheetPage(val route: String, val depth: Int)
 
 internal val ProjectPickerHeight = 480.dp
+internal const val VideoProjectDeleteSummary = "将删除电脑上的整个项目、所有片段及缓存，包括一采、二采视频和 latent，删除后不可恢复。"
 
 internal fun JSONObject.videoProjectChoices() = cards("projects").map {
     NamedChoice(it.getString("name"), "${it.optInt("clips")} 个片段")
@@ -119,7 +120,7 @@ private val TITLES = mapOf(
 @Composable
 fun Sheets(backdrop: LayerBackdrop?, onDismissFinished: () -> Unit) {
     var shown by remember { mutableStateOf(SheetPage("", 0)) }
-    val projectsByServer = remember { mutableStateMapOf<String, List<NamedChoice>>() }
+    val projectsByServer = remember(Store.projectVersion) { mutableStateMapOf<String, List<NamedChoice>>() }
     val sheet = Ui.sheet
     val sheetHeight = (LocalConfiguration.current.screenHeightDp - 160).coerceAtLeast(240).dp
     if (sheet != null) shown = SheetPage(sheet, Ui.depth)
@@ -272,9 +273,9 @@ private fun Projects(projectsByServer: SnapshotStateMap<String, List<NamedChoice
             listOf(NamedChoice(currentProject)) + projects
         } else projects.orEmpty()
     }
-    var failure by remember(server) { mutableStateOf<String?>(null) }
+    var failure by remember(server, Store.projectVersion) { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
-    LaunchedEffect(server, retry) {
+    LaunchedEffect(server, Store.projectVersion, retry) {
         failure = null
         try {
             val response = Store.api.get("/amiaomiao_h3/clip_bin/projects", "asset_kind" to "stage_dual")
@@ -288,8 +289,9 @@ private fun Projects(projectsByServer: SnapshotStateMap<String, List<NamedChoice
     fun choose(project: String) {
         if (project != currentProject) {
             Store.edit { put("project", project).put("selection", "latest").put("refine", "").put("revision", "").put("action", "new") }
+            Store.clips = emptyList()
         }
-        Store.launch { Store.loadClips() }
+        if (projects.orEmpty().any { it.name == project }) Store.launch { Store.loadClips() }
         Ui.close()
     }
     NamePicker(
@@ -303,13 +305,23 @@ private fun Projects(projectsByServer: SnapshotStateMap<String, List<NamedChoice
         error = failure,
         onRetry = { retry++ },
         onCreate = ::choose,
+        itemActions = { choice ->
+            if (projects.orEmpty().any { it.name == choice.name }) {
+                DeleteAction(name = choice.name, summary = VideoProjectDeleteSummary,
+                    onDeleted = { projectsByServer[server] = projects.orEmpty().filterNot { it.name == choice.name } },
+                ) { Store.deleteVideoProject(choice.name) }
+            }
+        },
     )
 }
 
 @Composable
 private fun Clips() {
     var loading by remember { mutableStateOf(true) }
-    LaunchedEffect(Unit) { Store.request { try { Store.loadClips() } finally { loading = false } } }
+    LaunchedEffect(Store.server, Store.projectVersion, Store.form().optString("project")) {
+        loading = true
+        Store.request { try { Store.loadClips() } finally { loading = false } }
+    }
     val refine = Store.form().optString("action") == "refine"
     val available = Store.clips.filter { clip ->
         if (refine) clip.optString("stage_revision").isNotEmpty() &&

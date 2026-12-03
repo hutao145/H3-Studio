@@ -144,6 +144,10 @@ object Store {
     var busy by mutableStateOf(false)
     var uploading by mutableStateOf(false)
     var libraryVersion by mutableStateOf(0)
+    var projectVersion by mutableStateOf(0)
+    private var projectSnapshot = ""
+    private var knownProjects = emptySet<String>()
+    private var outputFileChecks = false
     val libraryProjects = mutableStateMapOf<String, String>()
     var videoLibrarySource by mutableStateOf("segments")
     var message by mutableStateOf<String?>(null)
@@ -337,6 +341,10 @@ object Store {
             return false
         }
         server = address
+        projectSnapshot = ""
+        knownProjects = emptySet()
+        outputFileChecks = false
+        projectVersion++
         loadLibrarySelection()
         loadHiddenOutputs()
         selectedOutput = null
@@ -423,6 +431,10 @@ object Store {
                     httpStatus = "ComfyUI 接口可访问"
                     serverInfo = stats
                 }
+                val capabilities = try { api.get("/h3-phone/files/capabilities") }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { JSONObject() }
+                if (address == server) outputFileChecks = capabilities.optBoolean("output_exists")
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -451,7 +463,7 @@ object Store {
                     connected = true
                     connectionStatus = "已连接"
                     connectionError = null
-                    if (serverInfo == null && !checkingServer) checkServer()
+                    if (!checkingServer) checkServer()
                     Store.launch { refreshResults(); if (mode != "image") loadClips() }
                 }
             }
@@ -462,6 +474,15 @@ object Store {
                 scope.launch {
                     if (generation != connectionGeneration) return@launch
                     when (json.optString("type")) {
+                        "amiaomiao_h3/clip_bin/changed" -> {
+                            projectVersion++
+                            Store.launch { refreshResults(); if (mode != "image") loadClips() }
+                        }
+                        "amiaomiao_h3/lvm/changed", "amiaomiao_h3/lvm/uploads_changed" -> libraryVersion++
+                        "h3-phone/outputs_changed" -> {
+                            libraryVersion++
+                            Store.launch { refreshResults() }
+                        }
                         "progress" -> progress = data!!.getDouble("value").toFloat() / data.getDouble("max").toFloat()
                         "executed" -> data?.optJSONObject("output")?.cards("h3v3_cut")?.firstOrNull()?.let { cut ->
                             libraryVersion++
@@ -505,7 +526,19 @@ object Store {
         val current = server
         val queue = api.get("/queue")
         val history = api.get("/history", "max_items" to 40)
+        val projectList = api.get("/amiaomiao_h3/clip_bin/projects", "asset_kind" to "stage_dual").cards("projects")
         if (current != server) return@withLock
+        val nextSnapshot = JSONArray(projectList).toString()
+        val existingProjects = projectList.map { it.getString("name") }.toSet()
+        val deletedProjects = knownProjects - existingProjects
+        MODES.filter { it != "image" && form(it).optString("project") in deletedProjects }.forEach { target ->
+            edit(target) { put("project", "").put("action", "new").put("selection", "latest").put("refine", "").put("revision", "") }
+        }
+        knownProjects = existingProjects
+        if (projectSnapshot != nextSnapshot) {
+            projectSnapshot = nextSnapshot
+            projectVersion++
+        }
         val executing = queue.getJSONArray("queue_running")
         running = executing.length()
         val nextId = executing.optJSONArray(0)?.optString(1)
@@ -540,7 +573,8 @@ object Store {
             val seen = mutableSetOf<String>()
             for (record in outputsJson.optJSONObject("50")?.cards("h3_clip_v2").orEmpty()) {
                 val project = record.getString("project")
-                val saved = projects[project] ?: api.get("/amiaomiao_h3/clip_bin/list", "project" to project, "asset_kind" to "stage_dual")
+                if (project !in existingProjects) continue
+                val saved = projects[project] ?: api.get("/amiaomiao_h3/clip_bin/list", "project" to project, "asset_kind" to "stage_dual", "strict" to 1)
                     .cards("clips").also { projects[project] = it }
                 val clip = saved.firstOrNull { it.optString("clip_id") == record.optString("clip_id") } ?: continue
                 if (!clip.optBoolean("has_video")) continue
@@ -555,7 +589,7 @@ object Store {
                     for (i in 0 until list.length()) {
                         val entry = list.getJSONObject(i)
                         val name = entry.optString("filename")
-                        if (kind != "image" && items.any { it.second.id == id && it.second.clipId.isNotEmpty() }) continue
+                        if (kind != "image" && outputsJson.optJSONObject("50")?.cards("h3_clip_v2").orEmpty().isNotEmpty()) continue
                         if (name.isEmpty() || !seen.add(entry.optString("subfolder") + "/" + name)) continue
                         items += kind to Output(
                             id = id,
@@ -579,6 +613,19 @@ object Store {
                 items += kind to Output(id = id, error = reason ?: "生成失败")
             }
         }
+        if (outputFileChecks && current == server) {
+            fun fileKey(output: Output) = Triple(output.type, output.subfolder, output.filename)
+            val files = items.map { it.second }.filter { it.error == null && it.clipId.isBlank() && it.type in listOf("output", "temp") }
+                .distinctBy(::fileKey)
+            val missing = mutableSetOf<Triple<String, String, String>>()
+            for (batch in files.chunked(1000)) {
+                val response = api.post("/h3-phone/output/exists", JSONObject().put("files", JSONArray(batch.map {
+                    JSONObject().put("filename", it.filename).put("subfolder", it.subfolder).put("type", it.type)
+                }))).getJSONArray("exists")
+                batch.forEachIndexed { index, output -> if (!response.getBoolean(index)) missing += fileKey(output) }
+            }
+            items.removeAll { fileKey(it.second) in missing }
+        }
         if (current == server) {
             outputs = items
             syncError = null
@@ -598,7 +645,13 @@ object Store {
         val target = mode
         val current = server
         val project = form().optString("project")
-        val data = api.get("/amiaomiao_h3/clip_bin/list", "project" to project, "asset_kind" to "stage_dual")
+        if (project.isBlank()) { clips = emptyList(); return }
+        val projects = api.get("/amiaomiao_h3/clip_bin/projects", "asset_kind" to "stage_dual").cards("projects")
+        if (projects.none { it.optString("name") == project }) {
+            if (current == server && target == mode && form(target).optString("project") == project) clips = emptyList()
+            return
+        }
+        val data = api.get("/amiaomiao_h3/clip_bin/list", "project" to project, "asset_kind" to "stage_dual", "strict" to 1)
         if (current == server && mode == target && form(target).optString("project") == project) clips = data.cards("clips")
     }
 

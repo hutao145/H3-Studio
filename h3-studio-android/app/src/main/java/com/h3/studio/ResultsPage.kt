@@ -220,6 +220,13 @@ fun OutputActions() {
             maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(12.dp))
         ArrowPreference(title = if (output.video) "播放视频" else "查看大图", onClick = { navigator.media(output) })
         ArrowPreference(title = "保存到手机", onClick = { Store.save(output); Ui.close() })
+        DeleteAction(
+            name = output.filename,
+            summary = if (output.clipId.isNotBlank()) "将删除电脑上的整个项目片段，包括一采、二采视频及接续缓存，无法恢复。手机已保存的副本保留。"
+                else "将删除电脑上的此作品文件，并清除对应的历史输出记录，无法恢复。手机已保存的副本保留。",
+            enabled = output.type in listOf("output", "temp"),
+            onDeleted = { Ui.close() },
+        ) { Store.deleteOutput(output) }
         if (!output.video && !output.audio) ArrowPreference(title = "用作参考图", onClick = {
             Store.addImages(Store.mode, listOf(JSONObject().put("filename", output.filename)
                 .put("subfolder", output.subfolder).put("type", output.type).put("name", output.filename)))

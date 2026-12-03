@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Close1
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
@@ -116,16 +117,17 @@ internal fun VideoJoinScreen() {
     var revision by remember { mutableIntStateOf(0) }
     var showProjectPicker by rememberSaveable(Store.server, kind) { mutableStateOf(false) }
     var projectRetry by remember { mutableIntStateOf(0) }
-    var projects by remember(Store.server, kind) { mutableStateOf<List<NamedChoice>>(emptyList()) }
+    val projectVersion = Store.projectVersion
+    var projects by remember(Store.server, kind, projectVersion) { mutableStateOf<List<NamedChoice>>(emptyList()) }
     var project by rememberSaveable(Store.server, kind) { mutableStateOf("") }
-    var projectError by remember(Store.server, kind) { mutableStateOf<String?>(null) }
-    var loadingProjects by remember(Store.server, kind) { mutableStateOf(true) }
-    var clips by remember(Store.server, kind, project, variant) { mutableStateOf<List<JSONObject>>(emptyList()) }
-    var loadingClips by remember(Store.server, kind, project, variant) { mutableStateOf(true) }
-    var clipError by remember(Store.server, kind, project, variant) { mutableStateOf<String?>(null) }
+    var projectError by remember(Store.server, kind, projectVersion) { mutableStateOf<String?>(null) }
+    var loadingProjects by remember(Store.server, kind, projectVersion) { mutableStateOf(true) }
+    var clips by remember(Store.server, kind, project, variant, projectVersion) { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var loadingClips by remember(Store.server, kind, project, variant, projectVersion) { mutableStateOf(true) }
+    var clipError by remember(Store.server, kind, project, variant, projectVersion) { mutableStateOf<String?>(null) }
     var excluded by rememberSaveable(Store.server, kind, project, variant) { mutableStateOf(arrayListOf<String>()) }
     var order by rememberSaveable(Store.server, kind, project, variant) { mutableStateOf(arrayListOf<String>()) }
-    LaunchedEffect(Store.server, kind, revision, projectRetry) {
+    LaunchedEffect(Store.server, kind, projectVersion, revision, projectRetry) {
         loadingProjects = true
         projectError = null
         try {
@@ -138,13 +140,18 @@ internal fun VideoJoinScreen() {
         catch (failure: Exception) { projectError = failure.localizedMessage ?: "读取项目失败" }
         finally { loadingProjects = false }
     }
-    LaunchedEffect(Store.server, project, kind, variant, revision) {
-        if (project.isEmpty()) return@LaunchedEffect
+    LaunchedEffect(Store.server, project, kind, variant, projectVersion, loadingProjects, projectError, revision) {
+        if (loadingProjects || projectError != null) return@LaunchedEffect
+        if (project.isBlank() || projects.none { it.name == project }) {
+            clips = emptyList()
+            loadingClips = false
+            return@LaunchedEffect
+        }
         loadingClips = true
         clipError = null
         try {
             val data = Store.api.get("/amiaomiao_h3/clip_bin/list", "project" to project, "asset_kind" to kind,
-                "variant_policy" to variants[variant], "join_view" to 1, "probe" to 1)
+                "variant_policy" to variants[variant], "join_view" to 1, "probe" to 1, "strict" to 1)
             val shotNumber = Regex("\\d+")
             clips = data.cards("clips").filter { it.optBoolean("join_has_video") }.sortedWith(compareBy(
                 { shotNumber.find(it.optString("shot_tag"))?.value?.toIntOrNull() ?: Int.MAX_VALUE }, { it.optString("created_at") }, { it.getString("clip_id") }))
@@ -205,8 +212,10 @@ internal fun VideoJoinScreen() {
                 .put("exclude_clips", excluded.joinToString(",")).put("playback_speed", speeds[speed]))
         } }
     }
+    val projectPickerBackdrop = if (Store.blurMode == BackgroundBlur.Off) null else rememberLayerBackdrop()
     OverlayBottomSheet(
         show = showProjectPicker,
+        modifier = Modifier.recordBackdrop(projectPickerBackdrop),
         title = "选择项目",
         onDismissRequest = { showProjectPicker = false },
         endAction = {
@@ -215,20 +224,28 @@ internal fun VideoJoinScreen() {
             }
         },
     ) {
-        NamePicker(
-            choices = projects,
-            selected = project,
-            searchLabel = "搜索项目名称",
-            emptyText = "该类型暂无已归档视频",
-            onChoose = { name ->
-                project = name
-                showProjectPicker = false
-            },
-            modifier = Modifier.fillMaxWidth().height(ProjectPickerHeight),
-            loading = loadingProjects,
-            error = projectError,
-            onRetry = { projectRetry++ },
-        )
+        CompositionLocalProvider(LocalMenuBackdrop provides projectPickerBackdrop) {
+            NamePicker(
+                choices = projects,
+                selected = project,
+                searchLabel = "搜索项目名称",
+                emptyText = "该类型暂无已归档视频",
+                onChoose = { name ->
+                    project = name
+                    showProjectPicker = false
+                },
+                modifier = Modifier.fillMaxWidth().height(ProjectPickerHeight),
+                loading = loadingProjects,
+                error = projectError,
+                onRetry = { projectRetry++ },
+                itemActions = { choice ->
+                    DeleteAction(name = choice.name, summary = VideoProjectDeleteSummary, onDeleted = {
+                        projects = projects.filterNot { it.name == choice.name }
+                        if (project == choice.name) project = projects.firstOrNull()?.name.orEmpty()
+                    }) { Store.deleteVideoProject(choice.name) }
+                },
+            )
+        }
     }
 }
 

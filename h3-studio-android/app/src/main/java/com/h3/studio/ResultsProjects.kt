@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -56,7 +57,9 @@ val LocalResultsProjects = staticCompositionLocalOf<ResultsProjectSession> { err
 
 @Composable
 fun ResultsProjectEntry() {
-    val project = LocalResultsProjects.current.project
+    val session = LocalResultsProjects.current
+    rememberResultsProjects(session)
+    val project = session.project
     if (project.isBlank()) {
         ArrowPreference(title = "选择项目", onClick = { Ui.open("result-projects") })
         return
@@ -83,10 +86,7 @@ fun ResultsProjectEntry() {
 fun ResultsProjectPicker() {
     val session = LocalResultsProjects.current
     val connected = Store.connected
-    val projects = rememberResultsRead(session, connected) {
-        val response = Store.api.get("/amiaomiao_h3/clip_bin/projects", "asset_kind" to "stage_dual")
-        response.videoProjectChoices()
-    }
+    val projects = rememberResultsProjects(session)
     NamePicker(
         choices = projects?.getOrNull().orEmpty(),
         selected = session.project,
@@ -101,6 +101,13 @@ fun ResultsProjectPicker() {
         loading = connected && projects == null,
         error = projects?.exceptionOrNull()?.let { it.message ?: "读取项目失败" },
         onRetry = session::refresh,
+        itemActions = { choice ->
+            DeleteAction(name = choice.name, summary = VideoProjectDeleteSummary, onDeleted = {
+                if (session.project == choice.name) {
+                    session.project = projects?.getOrNull()?.firstOrNull { it.name != choice.name }?.name.orEmpty()
+                }
+            }) { Store.deleteVideoProject(choice.name) }
+        },
     )
 }
 
@@ -108,20 +115,22 @@ fun ResultsProjectPicker() {
 fun ResultsProjectClips() {
     val session = LocalResultsProjects.current
     val navigator = LocalNavigator.current
+    val projects = rememberResultsProjects(session)
     val project = session.project
     if (project.isBlank()) {
         ArrowPreference(title = "选择项目", onClick = { Ui.replace("result-projects") })
         return
     }
     val connected = Store.connected
-    val response = rememberResultsRead(session, connected, project) {
+    val projectExists = projects?.getOrNull()?.any { it.name == project } == true
+    val response = rememberResultsRead(session, connected && projectExists, project) {
         val clips = Store.api.get(
-            "/amiaomiao_h3/clip_bin/list", "project" to project, "asset_kind" to "stage_dual",
+            "/amiaomiao_h3/clip_bin/list", "project" to project, "asset_kind" to "stage_dual", "strict" to 1,
         ).getJSONArray("clips")
         List(clips.length(), clips::getJSONObject)
     }
     val clips = response?.getOrNull().orEmpty()
-    val failure = response?.exceptionOrNull()
+    val failure = projects?.exceptionOrNull() ?: response?.exceptionOrNull()
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp),
@@ -152,8 +161,8 @@ fun ResultsProjectClips() {
             )
             val status = when {
                 !connected -> "等待连接电脑"
-                response == null -> "正在读取…"
                 failure != null -> null
+                response == null -> "正在读取…"
                 term.isEmpty() -> "${clips.size} 个片段"
                 else -> "匹配 ${matches.size} / ${clips.size} 个片段"
             }
@@ -184,6 +193,10 @@ fun ResultsProjectClips() {
                             TextButton(text = "接续", onClick = { Store.useClip(clip, false) })
                         }
                         if (canRefine) TextButton(text = "提升画质", onClick = { Store.useClip(clip, true) })
+                        DeleteAction(
+                            name = clipName(clip),
+                            summary = "将删除电脑上的整个片段，包括一采、二采视频及 latent 缓存，删除后不可恢复。",
+                        ) { Store.deleteProjectClip(project, clip) }
                     }
                 }
             }
@@ -219,9 +232,19 @@ fun ProjectClipRow(
                 )
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), content = actions)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { actions() }
     }
 }
+
+@Composable
+private fun rememberResultsProjects(session: ResultsProjectSession): Result<List<NamedChoice>>? =
+    rememberResultsRead(session, Store.connected) {
+        val projects = Store.api.get("/amiaomiao_h3/clip_bin/projects", "asset_kind" to "stage_dual").videoProjectChoices()
+        if (session.project.isNotBlank() && projects.none { it.name == session.project }) {
+            session.project = projects.firstOrNull()?.name.orEmpty()
+        }
+        projects
+    }
 
 @Composable
 private fun <T> rememberResultsRead(
@@ -230,7 +253,7 @@ private fun <T> rememberResultsRead(
     project: String? = null,
     read: suspend () -> T,
 ): Result<T>? {
-    val request = remember(session, connected, project, session.refreshVersion) {
+    val request = remember(session, Store.server, Store.projectVersion, connected, project, session.refreshVersion) {
         mutableStateOf<Result<T>?>(null)
     }
     LaunchedEffect(request) {
