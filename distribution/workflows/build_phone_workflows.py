@@ -141,6 +141,10 @@ EXPORT_UI = """async ({graph, name, layout, note, provenance}) => {
         const node = nodes.get(id);
         if (!node) throw new Error(`Missing imported node ${id}`);
         node.title = spec._meta?.title || node.title;
+        if (spec.class_type === 'Power Lora Loader (rgthree)') {
+            node.loraWidgetsCounter = 0;
+            node.configureFromApiJson(graph);
+        }
         // loadApiJson creates widget controls; values are re-applied by NAME,
         // so control_after_generate and dynamically added options cannot shift them.
         for (const widget of node.widgets || []) {

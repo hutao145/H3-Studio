@@ -1,0 +1,8 @@
+{
+  "source": "v1.1测试版本—【阿喵喵优化】阿喵喵&熙云的全新H3双采接续工作流 (2).json",
+  "source_sha256": "8b73a4aa9eff0ee43f189b62ced12c00fa9742ee970dd20d7162887dea0b527e",
+  "motion_reference": "H3双采接续-动作迁移专用-v1 (1).json",
+  "reference_sha256": "19f27a2285874fd7f49a17ee34dd48f0c4529cbb47580739df70396d7440a7ff",
+  "audio_vae": false,
+  "app_integrated": false
+}
