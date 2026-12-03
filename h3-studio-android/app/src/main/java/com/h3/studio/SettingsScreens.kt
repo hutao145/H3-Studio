@@ -61,6 +61,7 @@ fun ConnectionScreen() {
             BasicComponent(title = "实时连接", summary = Store.connectionStatus)
             if (!Store.connected) Store.connectionError?.let { ErrorText(it) }
             BasicComponent(title = "HTTP 接口", summary = Store.httpStatus)
+            BasicComponent(title = "Toolbox 适配", summary = Store.toolboxStatus)
             Store.syncError?.let { BasicComponent(title = "作品同步", summary = it) }
             TextButton(text = if (Store.checkingServer) "正在检测…" else "重新检测接口", enabled = !Store.checkingServer,
                 onClick = { Store.checkServer() }, modifier = Modifier.fillMaxWidth().padding(16.dp))
@@ -79,7 +80,7 @@ fun ConnectionScreen() {
                 clipboard.setText(AnnotatedString(listOf(
                     "H3 ${BuildConfig.VERSION_NAME}", "Android ${android.os.Build.VERSION.RELEASE} · ${android.os.Build.MODEL}",
                     Store.server, "接口：${Store.httpStatus}", "实时连接：${Store.connectionStatus}",
-                    Store.connectionError.orEmpty(), Store.syncError.orEmpty(),
+                    "Toolbox：${Store.toolboxStatus}", Store.connectionError.orEmpty(), Store.syncError.orEmpty(),
                 ).filter { it.isNotBlank() }.joinToString("\n")))
                 Store.message = "已复制诊断信息"
             })

@@ -1,6 +1,6 @@
 # H3 创作工作区
 
-Miuix 风格的 ComfyUI Android 客户端，当前版本 `0.122`。可在「设置 → 外观个性化」切换深浅色与液态玻璃底栏。iOS 底栏镜片同时采样页面材质与主题色的图标和文字，滑过图标或文字边缘时，只有盖住的笔画部分着色并弯曲。
+Miuix 风格的 ComfyUI Android 客户端，当前版本 `0.123`。可在「设置 → 外观个性化」切换深浅色与液态玻璃底栏。iOS 底栏镜片同时采样页面材质与主题色的图标和文字，滑过图标或文字边缘时，只有盖住的笔画部分着色并弯曲。
 
 - `h3-studio-android/`：App 源码、内置工作流、Gradle Wrapper 和开发说明。
 - `build.ps1`：本机构建入口，调用 Android 项目的 `dev.ps1 build`。
@@ -45,3 +45,7 @@ APK、调试截图、构建日志、Gradle/Kotlin 缓存、本机 SDK 配置、�
 | `references/HyperCeiler` | https://github.com/ReChronoRain/HyperCeiler.git | `b7db6fdb5350edde49353e28c8cf6049034e3cc1` |
 | `references/AndroidLiquidGlass` | https://github.com/Kyant0/AndroidLiquidGlass.git | `eb4a0ea2e17542ea28c2e71088f7dd9acf77aad5` |
 | `references/XMillet` | https://github.com/univers629/XMillet | 后续用户提供的源码快照，无 `.git`；参考分组设置与二级导航 |
+
+## 更新 Toolbox
+
+0.123 已适配 Motion Context V2、参考素材归档和新版删除范围。手机兼容层位于独立的 Phone Files 插件，作者包无需再打补丁。后续更新使用 [配套更新说明](distribution/README.md) 中的预检／备份脚本；手机连接页显示适配状态，生成前核对实际 H3 节点接口。

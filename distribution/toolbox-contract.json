@@ -1,0 +1,70 @@
+{
+  "protocol": 1,
+  "functions": {
+    "clipstream/clipbin/clip_bin_api.py": {
+      "get_project_clips_api": 5,
+      "_card_has_video": 3,
+      "_project_cover_url": 3
+    },
+    "clipstream/clipbin/clip_bin_manager.py": {
+      "_project_lock": 1,
+      "existing_project_dir": 1,
+      "list_projects": 0,
+      "load_project_index": 1,
+      "filter_clips_by_kind": 3
+    },
+    "long_video/comfyui/ref_presets.py": {
+      "read_reference_project": 2,
+      "save_references": 4,
+      "delete_reference_project": 3
+    }
+  },
+  "routes": [
+    "/amiaomiao_h3/clip_bin/delete",
+    "/amiaomiao_h3/clip_bin/list",
+    "/amiaomiao_h3/clip_bin/project/delete",
+    "/amiaomiao_h3/clip_bin/projects",
+    "/amiaomiao_h3/lvm/delete",
+    "/amiaomiao_h3/lvm/image_thumbnail",
+    "/amiaomiao_h3/lvm/project",
+    "/amiaomiao_h3/lvm/project/delete",
+    "/amiaomiao_h3/lvm/projects",
+    "/amiaomiao_h3/lvm/ref_presets",
+    "/amiaomiao_h3/lvm/ref_presets/remove_card",
+    "/amiaomiao_h3/lvm/segments",
+    "/amiaomiao_h3/lvm/source_preview",
+    "/amiaomiao_h3/lvm/uploads",
+    "/amiaomiao_h3/lvm/uploads/delete",
+    "/amiaomiao_h3/lvm/uploads/import",
+    "/amiaomiao_h3/lvm/video_files"
+  ],
+  "nodes": [
+    "AmiaomiaoH3_GenerationSettings",
+    "AmiaomiaoH3_H3 Image Reference Loader",
+    "AmiaomiaoH3_H3 Segment Picker",
+    "AmiaomiaoH3_H3 Video Compare Slider",
+    "AmiaomiaoH3_H3LongBuilderV3",
+    "AmiaomiaoH3_H3VideoCutterV3",
+    "AmiaomiaoH3_MiniMaxClipStagePicker",
+    "AmiaomiaoH3_MiniMaxClipStagePickerMotionV2",
+    "AmiaomiaoH3_MiniMaxClipStageSaver",
+    "AmiaomiaoH3_MiniMaxH3MotionContextClipStream",
+    "AmiaomiaoH3_MiniMaxH3MotionContextClipStreamV2",
+    "AmiaomiaoH3_MiniMaxH3MotionContextPreparedHoldV2",
+    "AmiaomiaoH3_MiniMaxH3MotionContextTrimClipStream",
+    "AmiaomiaoH3_MiniMaxH3MotionContextTrimClipStreamV2",
+    "AmiaomiaoH3_MiniMaxH3OverlapRestoreClipStream",
+    "AmiaomiaoH3_MiniMaxH3OverlapRestoreClipStreamV2",
+    "AmiaomiaoH3_Prompt",
+    "AmiaomiaoH3_ReferenceHub",
+    "AmiaomiaoH3_ReferenceToVideo",
+    "AmiaomiaoH3_ReleaseTextEncoder",
+    "AmiaomiaoH3_SecondPassPrepare",
+    "AmiaomiaoH3_TwoPassSigmas"
+  ],
+  "requirements": [
+    "av",
+    "safetensors>=0.4.0",
+    "scenedetect>=0.6.4,<0.8"
+  ]
+}

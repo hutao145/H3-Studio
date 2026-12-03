@@ -16,7 +16,7 @@ import org.json.JSONObject
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
-class ApiException(message: String) : Exception(message)
+class ApiException(message: String, val statusCode: Int? = null) : Exception(message)
 
 class Api(private val base: () -> String) {
     val client: OkHttpClient = OkHttpClient.Builder()
@@ -88,14 +88,47 @@ class Api(private val base: () -> String) {
                     "节点 $nodeId · ${node.optString("class_type")}：$errors"
                 }?.toList().orEmpty()
                 val summary = message?.takeIf { it.isNotBlank() } ?: "请求失败（${response.code}）"
-                throw ApiException((listOf(summary) + details).joinToString("\n"))
+                throw ApiException((listOf(summary) + details).joinToString("\n"), response.code)
             }
             json
         }
     }
 
-    suspend fun get(path: String, vararg params: Pair<String, Any?>) =
-        call(Request.Builder().url(query(path, *params)).build())
+    private var toolboxCache: Pair<String, JSONObject>? = null
+
+    suspend fun toolboxCapabilities(refresh: Boolean = false): JSONObject {
+        val address = base()
+        toolboxCache?.takeIf { !refresh && it.first == address }?.let { return it.second }
+        val result = try {
+            call(Request.Builder().url(url("/h3-phone/toolbox/capabilities")).build())
+        } catch (failure: ApiException) {
+            if (failure.statusCode != 404) throw failure
+            JSONObject().put("bridge_protocol", 0)
+        }
+        if (address == base()) toolboxCache = address to result
+        return result
+    }
+
+    suspend fun get(path: String, vararg params: Pair<String, Any?>): JSONObject {
+        val bridgePath = when (path) {
+            "/amiaomiao_h3/clip_bin/projects" -> "/h3-phone/toolbox/clip_projects"
+            "/amiaomiao_h3/clip_bin/list" -> "/h3-phone/toolbox/clips"
+            else -> null
+        }
+        val route = if (bridgePath == null) path else {
+            val caps = toolboxCapabilities()
+            if (caps.optInt("bridge_protocol") == 0) path else {
+                check(caps.optInt("bridge_protocol") == 1) { "电脑配套接口已更新，请更新 H3 创作" }
+                check(caps.optBoolean("compatible")) {
+                    caps.optJSONArray("issues")?.let { issues ->
+                        (0 until issues.length()).joinToString("；") { issues.getString(it) }
+                    }.orEmpty().ifBlank { "Toolbox 接口已变化，请更新 H3 创作配套接口" }
+                }
+                bridgePath
+            }
+        }
+        return call(Request.Builder().url(query(route, *params)).build())
+    }
 
     suspend fun post(path: String, body: JSONObject) = call(
         Request.Builder().url(url(path))

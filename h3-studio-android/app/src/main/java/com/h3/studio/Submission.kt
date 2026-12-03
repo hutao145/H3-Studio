@@ -5,23 +5,19 @@ import org.json.JSONObject
 import kotlin.random.Random
 
 object Submission {
-    fun build(templates: JSONObject, mode: String, f: JSONObject, clientId: String): JSONObject {
+    // objectInfo must describe the same ComfyUI connection that receives this submission.
+    fun build(
+        templates: JSONObject,
+        mode: String,
+        f: JSONObject,
+        clientId: String,
+        objectInfo: JSONObject,
+    ): JSONObject {
         val template = templates.getJSONObject(mode)
         val prompt = template.getJSONObject("output").copy()
         val workflow = template.getJSONObject("workflow").copy()
-        val nodes = workflow.cards("nodes").associateBy { it.get("id").toString() }
-
-        fun set(id: String, key: String, value: Any) {
-            prompt.getJSONObject(id).getJSONObject("inputs").put(key, value)
-            val named = nodes[id]?.optJSONObject("widgets_values_named") ?: return
-            if (!named.has(key)) return
-            val index = named.keys().asSequence().indexOf(key)
-            named.put(key, value)
-            when (val widgets = nodes.getValue(id).opt("widgets_values")) {
-                is JSONArray -> widgets.put(index, value)
-                is JSONObject -> widgets.put(key, value)
-            }
-        }
+        val graph = WorkflowGraph(prompt, workflow)
+        fun set(id: String, key: String, value: Any) = graph.set(id, key, value)
 
         val seed = f.optLong("seed", -1)
         val random = if (f.optBoolean("random", true) || seed < 0) Random.nextLong(1125899906842624L) else seed
@@ -49,6 +45,12 @@ object Submission {
                 "follow_reference" to (motion || f.optBoolean("follow")), "pad_reference" to (motion || f.optBoolean("pad")),
                 "custom_width" to f.get("customWidth"), "custom_height" to f.get("customHeight"),
             ).forEach { (k, v) -> set("21", k, v) }
+            // Also persist local values so the embedded graph agrees if the picker link is disconnected.
+            for (nodeId in listOf("36", "42")) {
+                set(nodeId, "context_length", f.get("context"))
+                set(nodeId, "enable_audio_context", !motion && f.optBoolean("audioContext"))
+                set(nodeId, "audio_context_length", f.get("audioFrames"))
+            }
             set("22", "first_steps", f.get("first"))
             set("22", "second_steps", f.get("second"))
             set("38", "seed", random)
@@ -81,22 +83,9 @@ object Submission {
             }
         }
         for (nodeId in if (mode == "image") listOf("58") else listOf("17", "18")) {
-            val inputs = prompt.getJSONObject(nodeId).getJSONObject("inputs")
-            val node = nodes.getValue(nodeId)
-            val offset = inputs.keys().asSequence().count { Regex("lora_\\d+").matches(it) }
-            val widgets = node.getJSONArray("widgets_values")
-            val appended = f.cards("loras").mapIndexed { index, lora ->
-                val value = JSONObject().put("on", lora.optBoolean("enabled", true)).put("lora", lora.getString("name"))
-                    .put("strength", lora.getDouble("strength")).put("strengthTwo", JSONObject.NULL)
-                val key = "lora_${offset + index + 1}"
-                inputs.put(key, value)
-                node.getJSONObject("widgets_values_named").put(key, value)
-                value
-            }
-            val values = (0 until widgets.length()).map { widgets.get(it) }.toMutableList()
-            values.addAll(values.size - 2, appended)
-            node.put("widgets_values", JSONArray(values))
+            graph.addLoras(nodeId, f.cards("loras"))
         }
+        WorkflowCompatibility.apply(graph, mode, objectInfo)
         return JSONObject().put("prompt", prompt).put("client_id", clientId).put(
             "extra_data",
             JSONObject().put("extra_pnginfo", JSONObject().put("workflow", workflow))

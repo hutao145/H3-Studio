@@ -144,7 +144,7 @@ async def roots(request):
 @endpoint
 async def capabilities(request):
     return web.json_response({'kinds': list(MEDIA_EXTENSIONS),
-                              'output_delete': True, 'output_exists': True})
+                              'output_delete': True, 'output_exists': True, 'toolbox_bridge': 1})
 
 
 def list_directory(path, query, offset, kind):
@@ -393,3 +393,8 @@ async def delete_output(request):
     item = {'filename': filename, 'subfolder': subfolder, 'type': file_type}
     PromptServer.instance.send_sync('h3-phone/outputs_changed', item)
     return web.json_response({'ok': True, 'deleted': deleted, **item})
+
+
+from .toolbox_bridge import register_toolbox_routes
+
+register_toolbox_routes(routes, endpoint)

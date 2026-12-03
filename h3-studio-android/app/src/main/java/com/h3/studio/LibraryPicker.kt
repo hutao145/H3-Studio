@@ -151,10 +151,7 @@ internal fun LibraryDirectory(scope: String, onDone: () -> Unit) {
             }
         }),
         creating = creating,
-        deleteSummary = when (scope) {
-            "image", "audio" -> "将删除电脑上的所选素材库及其素材列表，原文件会保留。删除后不可恢复。"
-            else -> "将删除电脑上所选库托管的素材、列表及缓存，外部原文件会保留。删除后不可恢复。"
-        },
+        deleteSummary = libraryProjectDeleteSummary(scope),
         onDelete = { name -> Store.deleteLibraryProject(scope, name) },
     )
 }

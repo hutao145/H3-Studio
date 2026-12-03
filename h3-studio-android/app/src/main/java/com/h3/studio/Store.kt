@@ -80,6 +80,14 @@ fun JSONObject.putCards(key: String, cards: List<JSONObject>) {
 
 fun JSONObject.copy() = JSONObject(toString())
 
+internal fun referenceIdentity(card: JSONObject) =
+    Triple(card.optString("type", "input"), card.optString("subfolder"), card.optString("filename"))
+
+private fun JSONObject.withReferencePath(saved: JSONObject) = copy()
+    .put("filename", saved.getString("filename"))
+    .put("subfolder", saved.optString("subfolder"))
+    .put("type", saved.optString("type", "input"))
+
 object Store {
     private lateinit var context: Context
     private lateinit var prefs: SharedPreferences
@@ -103,6 +111,10 @@ object Store {
     var connectionStatus by mutableStateOf("未连接")
     var connectionError by mutableStateOf<String?>(null)
     var httpStatus by mutableStateOf("未检测")
+    var toolboxStatus by mutableStateOf("未检测")
+        private set
+    var referenceDeleteFiles by mutableStateOf<Boolean?>(null)
+        private set
     var checkingServer by mutableStateOf(false)
         private set
     var syncError by mutableStateOf<String?>(null)
@@ -357,6 +369,8 @@ object Store {
         progress = null
         suspendConnection()
         httpStatus = "未检测"
+        toolboxStatus = "未检测"
+        referenceDeleteFiles = null
         serverInfo = null
         syncError = null
         connectionError = null
@@ -423,6 +437,8 @@ object Store {
         connectionCheck = scope.launch {
             checkingServer = true
             httpStatus = "正在检测"
+            toolboxStatus = "正在检测"
+            referenceDeleteFiles = null
             serverInfo = null
             try {
                 val stats = api.get("/system_stats")
@@ -431,14 +447,40 @@ object Store {
                     httpStatus = "ComfyUI 接口可访问"
                     serverInfo = stats
                 }
+                try {
+                    val toolbox = api.toolboxCapabilities(refresh = true)
+                    if (address == server) {
+                        toolboxStatus = when {
+                            toolbox.optInt("bridge_protocol") == 0 -> "可更新电脑端配套插件以启用项目访问适配"
+                            toolbox.optInt("bridge_protocol") != 1 -> "电脑配套接口已更新，请更新 H3 创作"
+                            !toolbox.optBoolean("compatible") -> toolbox.optJSONArray("issues")?.let { issues ->
+                                (0 until issues.length()).joinToString("；") { issues.getString(it) }
+                            }.orEmpty().ifBlank { "Toolbox 接口已变化，请更新电脑端配套插件" }
+                            else -> "已适配"
+                        }
+                        if (toolbox.optInt("bridge_protocol") == 1 && toolbox.optBoolean("compatible")) {
+                            referenceDeleteFiles = toolbox.getBoolean("reference_delete_files")
+                        }
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    if (address == server) toolboxStatus = error.message ?: "Toolbox 接口检测失败"
+                }
                 val capabilities = try { api.get("/h3-phone/files/capabilities") }
                 catch (cancelled: CancellationException) { throw cancelled }
-                catch (_: Exception) { JSONObject() }
+                catch (error: ApiException) {
+                    if (error.statusCode != 404) throw error
+                    JSONObject()
+                }
                 if (address == server) outputFileChecks = capabilities.optBoolean("output_exists")
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                if (address == server && isActive) httpStatus = error.message ?: "接口连接失败"
+                if (address == server && isActive) {
+                    httpStatus = error.message ?: "接口连接失败"
+                    if (toolboxStatus == "正在检测") toolboxStatus = "未完成检测"
+                }
             } finally {
                 if (address == server && isActive) checkingServer = false
             }
@@ -749,8 +791,8 @@ object Store {
                         val result = uploadToInput(name, body, "amiaomiao-h3-refs/$kind/$project")
                         val card = JSONObject().put("filename", result.getString("name")).put("subfolder", result.optString("subfolder"))
                             .put("type", result.optString("type", "input")).put("name", name).put("label", name)
-                        addReferences(target, kind, listOf(card))
-                        appendLibrary(kind, project, listOf(card))
+                        val saved = appendLibrary(kind, project, listOf(card))
+                        addReferences(target, kind, saved)
                     }
                 }
                 message = "已存入「$project」并添加到本次创作"
@@ -760,18 +802,44 @@ object Store {
         }
     }
 
-    private val libraryMutex = Mutex()
+    internal val libraryMutex = Mutex()
 
-    suspend fun appendLibrary(kind: String, project: String, entries: List<JSONObject>) = libraryMutex.withLock {
+    suspend fun appendLibrary(kind: String, project: String, entries: List<JSONObject>): List<JSONObject> = libraryMutex.withLock {
+        if (entries.isEmpty()) return@withLock emptyList()
+        val address = server
         val saved = api.get("/amiaomiao_h3/lvm/ref_presets", "kind" to kind, "project" to project, "strict" to 1)
-        fun identity(card: JSONObject) = listOf(card.optString("type", "input"), card.optString("subfolder"), card.optString("filename"))
+        check(address == server) { "连接的电脑已切换，请重新选择素材库" }
+        check(!saved.isNull("revision")) { "素材库已不存在，请重新选择或新建" }
         val existing = saved.cards("references")
-        val known = existing.map { identity(it) }.toSet()
-        val added = entries.filter { identity(it) !in known }.distinctBy { identity(it) }.map { it.copy().put("skip", true) }
-        if (added.isNotEmpty()) api.post("/amiaomiao_h3/lvm/ref_presets", JSONObject()
-            .put("kind", kind).put("project", project).put("entries", JSONArray(existing + added))
-            .put("expected_revision", saved.opt("revision") ?: JSONObject.NULL))
+        val known = existing.map(::referenceIdentity).toSet()
+        val added = entries.filter { referenceIdentity(it) !in known }.distinctBy(::referenceIdentity)
+            .map { it.copy().put("skip", true) }
+        val submitted = existing + added
+        val canonical = if (added.isEmpty()) existing else {
+            val result = api.post("/amiaomiao_h3/lvm/ref_presets", JSONObject()
+                .put("kind", kind).put("project", project).put("entries", JSONArray(submitted))
+                .put("expected_revision", saved.opt("revision") ?: JSONObject.NULL))
+            // 新版按提交顺序返回归档后的路径；旧版不归档，也不返回 entries。
+            if (result.has("entries")) result.cards("entries") else submitted
+        }
+        check(address == server) { "连接的电脑已切换，请重新选择素材库" }
+        val paths = submitted.zip(canonical).associate { (before, after) -> referenceIdentity(before) to after }
         libraryVersion++
+        entries.map { it.withReferencePath(paths.getValue(referenceIdentity(it))) }
+    }
+
+    suspend fun saveReferencesToLibrary(target: String, kind: String, project: String): List<JSONObject> {
+        val key = if (kind == "image") "images" else "audios"
+        val entries = form(target).cards(key).filter { !it.optBoolean("skip") }
+        val saved = appendLibrary(kind, project, entries)
+        val paths = entries.zip(saved).associate { (before, after) -> before.getString("id") to after }
+        // 只更新选中草稿卡片的文件位置，不覆盖期间编辑的备注、用途、裁切或停用状态。
+        edit(target) {
+            putCards(key, cards(key).map { card ->
+                paths[card.getString("id")]?.let { card.withReferencePath(it) } ?: card
+            })
+        }
+        return saved
     }
 
     fun addReferences(target: String, kind: String, entries: List<JSONObject>) {
@@ -787,8 +855,8 @@ object Store {
                 libraryVersion++
             } else {
                 val entries = result.cards(if (kind == "image") "images" else "audios")
-                addReferences(target, kind, entries)
-                appendLibrary(kind, project, entries)
+                val saved = appendLibrary(kind, project, entries)
+                addReferences(target, kind, saved)
             }
         }
     }
@@ -890,7 +958,13 @@ object Store {
         busy = true
         launch {
             try {
-                api.post("/prompt", Submission.build(templates, submitMode, f, clientId))
+                val address = server
+                val objectInfo = api.get("/object_info")
+                val submission = withContext(Dispatchers.Default) {
+                    Submission.build(templates, submitMode, f, clientId, objectInfo)
+                }
+                check(address == server) { "连接的电脑已切换，请重新提交" }
+                api.post("/prompt", submission)
                 message = "已加入生成队列"
                 tab = 1
                 launch { refreshResults() }

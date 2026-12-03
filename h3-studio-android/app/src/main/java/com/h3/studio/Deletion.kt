@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import top.yukonga.miuix.kmp.basic.Text
@@ -127,6 +128,15 @@ internal suspend fun Store.deleteProjectClip(project: String, clip: JSONObject) 
     launch { refreshResults() }
 }
 
+internal fun libraryProjectDeleteSummary(scope: String): String = when (scope) {
+    "image", "audio" -> when (Store.referenceDeleteFiles) {
+        true -> "将删除所选素材库及其列表，并清理库内未被其他素材库引用的文件。草稿和已保存工作流中的引用不会阻止文件删除，相关参考可能失效。删除后不可恢复。"
+        false -> "将删除所选素材库及其素材列表，电脑文件和当前草稿中的参考会保留。删除后不可恢复。"
+        null -> "将删除所选素材库及其列表，也可能删除库内文件。草稿和已保存工作流中的相关参考可能失效。删除后不可恢复。"
+    }
+    else -> "将删除电脑上所选库托管的素材、列表及缓存，外部原文件会保留。删除后不可恢复。"
+}
+
 internal suspend fun Store.deleteLibraryProject(scope: String, project: String) {
     requireIdleForDeletion()
     api.post("/amiaomiao_h3/lvm/project/delete", JSONObject().put("scope", scope).put("project", project).put("confirm", project))
@@ -144,19 +154,28 @@ internal suspend fun Store.deleteLibraryItem(library: Library, record: JSONObjec
             JSONObject().put("project", project).put("segment_id", record.get("segment_id")),
         )
         removeLibraryVideos(source, project, record.get("segment_id").toString())
-    } else {
+    } else libraryMutex.withLock {
         val saved = api.get("/amiaomiao_h3/lvm/ref_presets", "kind" to source, "project" to project, "strict" to 1)
-        val entries = saved.cards("references").filterNot { sameReference(it, record) }
-        api.post("/amiaomiao_h3/lvm/ref_presets", JSONObject().put("kind", source).put("project", project)
-            .put("entries", JSONArray(entries)).put("expected_revision", saved.opt("revision") ?: JSONObject.NULL))
+        val matches = saved.cards("references").filter { referenceIdentity(it) == referenceIdentity(record) }
+        if (matches.isEmpty()) return@withLock
+        var revision = saved.opt("revision") ?: JSONObject.NULL
+        try {
+            // 网格按文件去重，同一文件的重复引用也要一并移除。
+            for (entry in matches) {
+                val result = api.post("/amiaomiao_h3/lvm/ref_presets/remove_card", JSONObject()
+                    .put("kind", source).put("project", project).put("entry", entry)
+                    .put("delete_file", false).put("expected_revision", revision))
+                revision = result.opt("revision") ?: JSONObject.NULL
+            }
+        } catch (error: ApiException) {
+            if (error.statusCode != 404) throw error
+            val entries = saved.cards("references").filterNot { referenceIdentity(it) == referenceIdentity(record) }
+            api.post("/amiaomiao_h3/lvm/ref_presets", JSONObject().put("kind", source).put("project", project)
+                .put("entries", JSONArray(entries)).put("expected_revision", revision))
+        }
     }
     libraryVersion++
 }
-
-private fun sameReference(first: JSONObject, second: JSONObject) =
-    first.optString("filename") == second.optString("filename") &&
-        first.optString("subfolder") == second.optString("subfolder") &&
-        first.optString("type", "input") == second.optString("type", "input")
 
 private fun Store.removeLibraryVideos(source: String, project: String, segmentId: String? = null) {
     MODES.forEach { target ->

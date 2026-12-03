@@ -53,20 +53,23 @@ internal fun ReferenceLibrary(kind: String) {
     val project = Store.libraryProject(kind)
     var projectsRead by remember(kind, Store.server) { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
-    var added by key(Store.server, kind, project) {
+    val hasCurrentReferences = Store.form().cards(if (kind == "image") "images" else "audios").any { !it.optBoolean("skip") }
+    var added by key(Store.server, Store.mode, kind, project) {
         rememberSaveable { mutableStateOf(arrayOf<String>()) }
     }
     LibraryGrid(Library(kind, project), columns = 3, projectsRead = projectsRead, header = {
         LibraryPicker(kind) { projectsRead = true }
     }, actions = {
         TextButton(text = "添加素材", onClick = { Ui.open("source:$kind") })
-        TextButton(text = if (saving) "正在保存…" else "存入当前参考", enabled = project.isNotBlank() && !saving && !Store.uploading, onClick = {
-            val entries = Store.form().cards(if (kind == "image") "images" else "audios").filter { !it.optBoolean("skip") }
+        TextButton(text = if (saving) "正在保存…" else "将当前参考存入此库", modifier = Modifier.weight(1f),
+            enabled = project.isNotBlank() && hasCurrentReferences && !saving && !Store.uploading, onClick = {
+            val target = Store.mode
             saving = true
             Store.launch {
                 try {
-                    Store.appendLibrary(kind, project, entries)
-                    Store.message = "已存入「$project」"
+                    val saved = Store.saveReferencesToLibrary(target, kind, project)
+                    added += saved.map { LibraryItem(it, kind).identity }
+                    Store.message = "当前参考已存入「$project」"
                 } finally { saving = false }
             }
         })
@@ -141,7 +144,7 @@ private fun LibraryGrid(
     columns: Int,
     projectsRead: Boolean,
     header: @Composable () -> Unit,
-    actions: @Composable () -> Unit,
+    actions: @Composable RowScope.() -> Unit,
     tile: @Composable (LibraryItem, Boolean, MultiSelection) -> Unit,
 ) = key(Store.server) {
     val version = Store.libraryVersion
@@ -199,8 +202,9 @@ private fun LibraryGrid(
                 header()
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (activeQuery == null) {
-                        actions()
-                        Spacer(Modifier.weight(1f))
+                        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            actions()
+                        }
                     } else {
                         PickerSearchField(query = activeQuery, onQueryChange = { changeQuery(it) },
                             label = if (target.source == "segments") "搜索名称或标签" else "搜索素材名称", modifier = Modifier.weight(1f))
@@ -214,7 +218,7 @@ private fun LibraryGrid(
                     selection = selection,
                     visibleKeys = if (current != null) matches.map { it.identity } else emptyList(),
                     status = if (failure != null) "读取失败" else "${matches.size} 个素材",
-                    deleteSummary = if (target.source in listOf("image", "audio")) "从电脑素材库中删除所选引用，两端列表同步更新。原文件和已添加的创作参考保留。"
+                    deleteSummary = if (target.source in listOf("image", "audio")) "仅从素材库移除所选引用，保留电脑文件和当前草稿中的参考。"
                         else "将删除电脑素材库中的所选视频及其库内文件，无法恢复。已导入视频的外部源文件保留。",
                     modifier = Modifier.fillMaxWidth(),
                     label = { itemsByKey[it]?.name ?: it },
