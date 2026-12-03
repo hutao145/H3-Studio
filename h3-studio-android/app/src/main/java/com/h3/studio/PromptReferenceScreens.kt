@@ -3,6 +3,7 @@ package com.h3.studio
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -16,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -40,20 +42,29 @@ internal fun PromptReferenceScreen(name: String) {
     val reference = PromptReference.valueOf(name)
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val backdrop = rememberPageBackdrop()
     val text by produceState<String?>(null, reference) {
         value = withContext(Dispatchers.IO) {
             context.assets.open(reference.assetPath).bufferedReader(Charsets.UTF_8).use { it.readText() }
         }
     }
-    SecondaryPage(reference.title, actions = {
-        TextButton(
-            text = "复制全文",
-            enabled = text != null,
-            onClick = {
-                clipboard.setText(AnnotatedString(text!!))
-                Store.message = "已复制${reference.title}"
-            },
-            modifier = Modifier.padding(end = 16.dp),
+    val copyText: () -> Unit = {
+        text?.let { content ->
+            clipboard.setText(AnnotatedString(content))
+            Store.message = "已复制${reference.title}"
+        }
+    }
+    SecondaryPage(reference.title, backdrop = backdrop, actions = {
+        if (backdrop != null && text != null) {
+            GlassIconButton(
+                onClick = copyText,
+                modifier = Modifier.padding(end = 16.dp).widthIn(min = 100.dp),
+            ) {
+                Text("复制全文", style = MiuixTheme.textStyles.button, maxLines = 1)
+            }
+        } else TextButton(
+            text = "复制全文", enabled = text != null, onClick = copyText,
+            modifier = Modifier.padding(end = 16.dp).widthIn(min = 100.dp),
         )
     }) {
         item(key = "usage") {
