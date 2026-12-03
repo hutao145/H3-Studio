@@ -1,0 +1,1144 @@
+{
+  "4": {
+    "inputs": {
+      "unet_name": "dasiwa_minimax_h3_ref2va_v5xs_pruned_graviton_int8_row-wise_convrot_runtime_mixed.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "UNet加载器",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.3"
+    }
+  },
+  "5": {
+    "inputs": {
+      "clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+      "type": "minimax",
+      "device": "default"
+    },
+    "class_type": "CLIPLoader",
+    "_meta": {
+      "title": "加载CLIP",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.3"
+    }
+  },
+  "6": {
+    "inputs": {
+      "vae_name": "minimax_h3_video_vae_int8_convrot.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "加载VAE",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.3"
+    }
+  },
+  "7": {
+    "inputs": {
+      "vae_name": "minimax_h3_audio_vae_fp32.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "加载VAE",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.3"
+    }
+  },
+  "8": {
+    "inputs": {
+      "lora_name": "TaoMate-H3-3step.safetensors",
+      "strength_model": 1,
+      "model": [
+        "4",
+        0
+      ]
+    },
+    "class_type": "LoraLoaderModelOnly",
+    "_meta": {
+      "title": "加速Lora",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.3"
+    }
+  },
+  "9": {
+    "inputs": {
+      "model_name": "minimax_h3_latent_upscaler_3d_bf16.safetensors"
+    },
+    "class_type": "LatentUpscaleModelLoader",
+    "_meta": {
+      "title": "二采放大模型（原生）",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.3"
+    }
+  },
+  "10": {
+    "inputs": {
+      "reserved": 0.1,
+      "mode": "manual",
+      "seed": 1,
+      "auto_max_reserved": 0,
+      "clean_gpu_before": false,
+      "anything": [
+        "8",
+        0
+      ]
+    },
+    "class_type": "ReservedVRAMSetter",
+    "_meta": {
+      "title": " ⚙️设置预留虚拟内存（GB）",
+      "cnr_id": "reservedvram",
+      "ver": "1.0.0"
+    }
+  },
+  "11": {
+    "inputs": {
+      "shift_video": 12,
+      "shift_audio": 3,
+      "model": [
+        "10",
+        0
+      ]
+    },
+    "class_type": "MiniMaxH3SigmaShift",
+    "_meta": {
+      "title": "MiniMax H3 Sigma Shift",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.3"
+    }
+  },
+  "13": {
+    "inputs": {
+      "attention": "comfy kitchen attention",
+      "model": [
+        "11",
+        0
+      ]
+    },
+    "class_type": "ModelAttentionBackend",
+    "_meta": {
+      "title": "模型注意力后端",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.3"
+    }
+  },
+  "14": {
+    "inputs": {
+      "head_chunks": 1,
+      "model": [
+        "13",
+        0
+      ]
+    },
+    "class_type": "MiniMaxLowVRAMAttention",
+    "_meta": {
+      "title": "MiniMaX H3 低显存注意力",
+      "cnr_id": "comfyui-kjnodes",
+      "ver": "unknown"
+    }
+  },
+  "15": {
+    "inputs": {
+      "chunks": 1,
+      "seq_threshold": 4096,
+      "model": [
+        "14",
+        0
+      ]
+    },
+    "class_type": "MiniMaxChunkFeedForward",
+    "_meta": {
+      "title": "MiniMaX H3 分块前馈神经网络",
+      "cnr_id": "comfyui-kjnodes",
+      "ver": "unknown"
+    }
+  },
+  "16": {
+    "inputs": {
+      "selection": "sol-attn",
+      "selection.tau": 1.3,
+      "start_percent": 0.2,
+      "end_percent": 0.9,
+      "dense_blocks": "0-2,-1",
+      "min_tokens": 12288,
+      "extra_tokens": 256,
+      "sink_conditioning": "exact_kv_and_rows",
+      "verbose": false,
+      "model": [
+        "15",
+        0
+      ]
+    },
+    "class_type": "BlockSparseAttention",
+    "_meta": {
+      "title": "模型稀疏注意力",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.3"
+    }
+  },
+  "17": {
+    "inputs": {
+      "PowerLoraLoaderHeaderWidget": {
+        "type": "PowerLoraLoaderHeaderWidget"
+      },
+      "➕ Add Lora": "",
+      "model": [
+        "19",
+        0
+      ]
+    },
+    "class_type": "Power Lora Loader (rgthree)",
+    "_meta": {
+      "title": "二采lora",
+      "cnr_id": "rgthree-comfy",
+      "ver": "unknown"
+    }
+  },
+  "18": {
+    "inputs": {
+      "PowerLoraLoaderHeaderWidget": {
+        "type": "PowerLoraLoaderHeaderWidget"
+      },
+      "➕ Add Lora": "",
+      "model": [
+        "19",
+        0
+      ]
+    },
+    "class_type": "Power Lora Loader (rgthree)",
+    "_meta": {
+      "title": "一采lora",
+      "cnr_id": "rgthree-comfy",
+      "ver": "unknown"
+    }
+  },
+  "19": {
+    "inputs": {
+      "max_resolution": 1024,
+      "jpeg_quality": 80,
+      "suppress_default_preview": true,
+      "preview_frames": 999,
+      "preview_fps": 12,
+      "tiny_vae": "taeh3.safetensors",
+      "model": [
+        "16",
+        0
+      ]
+    },
+    "class_type": "ModelPreviewOverrideKJ",
+    "_meta": {
+      "title": "模型预览覆盖 (KJ)",
+      "cnr_id": "comfyui-kjnodes",
+      "ver": "unknown"
+    }
+  },
+  "21": {
+    "inputs": {
+      "seconds": 5,
+      "follow_reference": false,
+      "ratio": "16:9",
+      "orientation": "横",
+      "megapixels": 0.4,
+      "upscale": 1.5,
+      "pad_reference": false,
+      "custom_width": 1344,
+      "custom_height": 832,
+      "refs": [
+        "5994",
+        0
+      ]
+    },
+    "class_type": "AmiaomiaoH3_GenerationSettings",
+    "_meta": {
+      "title": "03 · 生成尺寸与时长",
+      "ver": "unknown"
+    }
+  },
+  "22": {
+    "inputs": {
+      "scheduler": "simple",
+      "first_steps": 4,
+      "second_steps": 4,
+      "extra_steps": 1,
+      "start_at_sigma": 0.7,
+      "end_at_sigma": 0,
+      "spacing": "cosine",
+      "model": [
+        "19",
+        0
+      ]
+    },
+    "class_type": "AmiaomiaoH3_TwoPassSigmas",
+    "_meta": {
+      "title": "新版双采参数 · 4 + 4 步",
+      "ver": "unknown"
+    }
+  },
+  "23": {
+    "inputs": {
+      "value": false
+    },
+    "class_type": "easy boolean",
+    "_meta": {
+      "title": "一采重叠恢复（只对 Pinned 生效）",
+      "cnr_id": "comfyui-easy-use",
+      "ver": "unknown"
+    }
+  },
+  "24": {
+    "inputs": {
+      "value": true
+    },
+    "class_type": "easy boolean",
+    "_meta": {
+      "title": "二采重叠恢复（只对 Pinned 生效）",
+      "cnr_id": "comfyui-easy-use",
+      "ver": "unknown"
+    }
+  },
+  "27": {
+    "inputs": {
+      "text": "",
+      "refs": [
+        "5994",
+        0
+      ]
+    },
+    "class_type": "AmiaomiaoH3_Prompt",
+    "_meta": {
+      "title": "02 · 视频提示词",
+      "ver": "unknown"
+    }
+  },
+  "31": {
+    "inputs": {
+      "guides": "{\"schema_version\": 1, \"fps\": 24, \"guides\": [], \"keyframe_release\": {\"enabled\": false, \"threshold\": 0.182}}",
+      "length_seconds": [
+        "21",
+        6
+      ],
+      "enable_guide": false,
+      "positive": [
+        "35",
+        0
+      ],
+      "latent": [
+        "35",
+        1
+      ],
+      "vae": [
+        "6",
+        0
+      ],
+      "audio_vae": [
+        "7",
+        0
+      ]
+    },
+    "class_type": "AmiaomiaoH3_H3 Guide Timeline v2",
+    "_meta": {
+      "title": "一采时间线引导（可选）",
+      "ver": "unknown"
+    }
+  },
+  "32": {
+    "inputs": {
+      "enable_guide": false,
+      "positive": [
+        "35",
+        0
+      ],
+      "latent": [
+        "40",
+        0
+      ],
+      "shared_guides": [
+        "31",
+        1
+      ],
+      "vae": [
+        "6",
+        0
+      ],
+      "audio_vae": [
+        "7",
+        0
+      ]
+    },
+    "class_type": "AmiaomiaoH3_H3 Guide Timeline v2 B",
+    "_meta": {
+      "title": "二采时间线引导（可选）",
+      "ver": "unknown"
+    }
+  },
+  "35": {
+    "inputs": {
+      "prompt": [
+        "27",
+        0
+      ],
+      "width": 1344,
+      "height": 768,
+      "length": 124,
+      "ref_image_size": "max",
+      "follow_reference": false,
+      "pad_reference": true,
+      "sampling_pass": "一采",
+      "clip": [
+        "5",
+        0
+      ],
+      "refs": [
+        "5994",
+        0
+      ],
+      "vae": [
+        "6",
+        0
+      ],
+      "audio_vae": [
+        "7",
+        0
+      ],
+      "settings": [
+        "21",
+        0
+      ]
+    },
+    "class_type": "AmiaomiaoH3_ReferenceToVideo",
+    "_meta": {
+      "title": "H3 参考生成视频（素材包）",
+      "ver": "unknown"
+    }
+  },
+  "36": {
+    "inputs": {
+      "context_length": "22",
+      "audio_context_length": 24,
+      "enable_audio_context": false,
+      "defer_hold": false,
+      "hold_mode": "masked",
+      "geiru_drop": "off",
+      "conditioning": [
+        "31",
+        0
+      ],
+      "vae": [
+        "6",
+        0
+      ],
+      "latent": [
+        "35",
+        1
+      ],
+      "context_latent": [
+        "6108",
+        0
+      ],
+      "audio_vae": [
+        "7",
+        0
+      ],
+      "link": [
+        "6108",
+        2
+      ]
+    },
+    "class_type": "AmiaomiaoH3_MiniMaxH3MotionContextClipStreamV2",
+    "_meta": {
+      "title": "一采接续 · V2 Masked",
+      "ver": "unknown"
+    }
+  },
+  "38": {
+    "inputs": {
+      "seed": -1
+    },
+    "class_type": "Seed (rgthree)",
+    "_meta": {
+      "title": "随机种子",
+      "cnr_id": "rgthree-comfy",
+      "ver": "unknown"
+    }
+  },
+  "40": {
+    "inputs": {
+      "width": [
+        "21",
+        3
+      ],
+      "height": [
+        "21",
+        4
+      ],
+      "length": [
+        "21",
+        5
+      ]
+    },
+    "class_type": "EmptyMiniMaxH3LatentAV",
+    "_meta": {
+      "title": "二采 · H3 空 AV Latent",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.3"
+    }
+  },
+  "41": {
+    "inputs": {
+      "audio_policy": "auto",
+      "second_pass_audio_source": "legacy_policy",
+      "second_pass_audio_strength": 0,
+      "upscale_model": [
+        "9",
+        0
+      ],
+      "first_pass": [
+        "6010",
+        0
+      ],
+      "template": [
+        "40",
+        0
+      ],
+      "positive": [
+        "42",
+        0
+      ]
+    },
+    "class_type": "AmiaomiaoH3_SecondPassPrepare",
+    "_meta": {
+      "title": "H3 二采准备",
+      "ver": "unknown"
+    }
+  },
+  "42": {
+    "inputs": {
+      "context_length": "22",
+      "audio_context_length": 24,
+      "enable_audio_context": false,
+      "defer_hold": true,
+      "hold_mode": "masked",
+      "geiru_drop": "off",
+      "conditioning": [
+        "32",
+        0
+      ],
+      "vae": [
+        "6",
+        0
+      ],
+      "latent": [
+        "40",
+        0
+      ],
+      "context_latent": [
+        "6108",
+        1
+      ],
+      "audio_vae": [
+        "7",
+        0
+      ],
+      "link": [
+        "6108",
+        2
+      ]
+    },
+    "class_type": "AmiaomiaoH3_MiniMaxH3MotionContextClipStreamV2",
+    "_meta": {
+      "title": "二采接续 · V2 Masked",
+      "ver": "unknown"
+    }
+  },
+  "45": {
+    "inputs": {
+      "frame_rate": 24,
+      "loop_count": 0,
+      "filename_prefix": "H3手机/H3_视频生成/一采",
+      "format": "video/h264-mp4",
+      "pix_fmt": "yuv420p",
+      "crf": 19,
+      "save_metadata": false,
+      "trim_to_audio": false,
+      "pingpong": false,
+      "save_output": false,
+      "images": [
+        "39_5900",
+        0
+      ],
+      "audio": [
+        "39_5900",
+        1
+      ]
+    },
+    "class_type": "VideoCombineV2",
+    "_meta": {
+      "title": "一采草稿预览",
+      "cnr_id": "feihou-toolbox",
+      "ver": "unknown"
+    }
+  },
+  "46": {
+    "inputs": {
+      "frame_rate": 24,
+      "loop_count": 0,
+      "filename_prefix": "H3手机/H3_视频生成/二采",
+      "format": "video/h264-mp4",
+      "pix_fmt": "yuv420p",
+      "crf": 19,
+      "save_metadata": false,
+      "trim_to_audio": false,
+      "pingpong": false,
+      "save_output": true,
+      "images": [
+        "6012_6001",
+        0
+      ],
+      "audio": [
+        "6012_6001",
+        1
+      ]
+    },
+    "class_type": "VideoCombineV2",
+    "_meta": {
+      "title": "二采成片保存",
+      "cnr_id": "feihou-toolbox",
+      "ver": "unknown"
+    }
+  },
+  "47": {
+    "inputs": {
+      "slider_position": 0,
+      "before_label": "一采",
+      "after_label": "二采",
+      "show_labels": true,
+      "loop": false,
+      "muted": false,
+      "record_duration": 5,
+      "fps": 24,
+      "before_selected": "",
+      "after_selected": "",
+      "audio_source": "after",
+      "before_video": [
+        "45",
+        0
+      ],
+      "after_video": [
+        "46",
+        0
+      ]
+    },
+    "class_type": "AmiaomiaoH3_H3 Video Compare Slider",
+    "_meta": {
+      "title": "一采 / 二采视频预览",
+      "ver": "unknown"
+    }
+  },
+  "50": {
+    "inputs": {
+      "shot_tag": "Auto",
+      "link": [
+        "6108",
+        2
+      ],
+      "latent_1": [
+        "6010",
+        0
+      ],
+      "latent_2": [
+        "6004",
+        0
+      ],
+      "video": [
+        "46",
+        0
+      ],
+      "prompt": [
+        "27",
+        0
+      ],
+      "draft_video": [
+        "45",
+        0
+      ]
+    },
+    "class_type": "AmiaomiaoH3_MiniMaxClipStageSaver",
+    "_meta": {
+      "title": "项目归档 · 保存双采 latent 与视频",
+      "ver": "unknown"
+    }
+  },
+  "51": {
+    "inputs": {
+      "anything": [
+        "46",
+        0
+      ]
+    },
+    "class_type": "easy cleanGpuUsed",
+    "_meta": {
+      "title": "清理GPU占用",
+      "cnr_id": "comfyui-easy-use",
+      "ver": "unknown"
+    }
+  },
+  "52": {
+    "inputs": {
+      "anything": [
+        "51",
+        0
+      ]
+    },
+    "class_type": "easy clearCacheAll",
+    "_meta": {
+      "title": "清除全部缓存",
+      "cnr_id": "comfyui-easy-use",
+      "ver": "unknown"
+    }
+  },
+  "53": {
+    "inputs": {
+      "anything": [
+        "52",
+        0
+      ]
+    },
+    "class_type": "easy showAnything",
+    "_meta": {
+      "title": "展示任何",
+      "cnr_id": "comfyui-easy-use",
+      "ver": "unknown"
+    }
+  },
+  "5994": {
+    "inputs": {
+      "references": "{\"version\": 1, \"images\": [], \"audios\": [], \"videos\": [], \"ui\": {\"page\": \"image\", \"density\": \"medium\", \"image_view\": \"grid\", \"audio_layout\": \"strip\"}}",
+      "target_megapixels": 4,
+      "resampling_method": "Bicubic",
+      "upscale_small_images": false
+    },
+    "class_type": "AmiaomiaoH3_ReferenceHub",
+    "_meta": {
+      "title": "01 · 参考素材（可选）",
+      "ver": "unknown"
+    }
+  },
+  "6004": {
+    "inputs": {
+      "enabled": [
+        "24",
+        0
+      ],
+      "samples": [
+        "6005_5996",
+        0
+      ],
+      "trim_frames": [
+        "42",
+        1
+      ],
+      "link": [
+        "42",
+        5
+      ],
+      "context_latent": [
+        "42",
+        4
+      ]
+    },
+    "class_type": "AmiaomiaoH3_MiniMaxH3OverlapRestoreClipStreamV2",
+    "_meta": {
+      "title": "二采 · 原始重叠恢复 V2（pinned）",
+      "ver": "unknown"
+    }
+  },
+  "6010": {
+    "inputs": {
+      "enabled": [
+        "23",
+        0
+      ],
+      "samples": [
+        "6011_6008",
+        1
+      ],
+      "trim_frames": [
+        "36",
+        1
+      ],
+      "link": [
+        "36",
+        5
+      ],
+      "context_latent": [
+        "36",
+        4
+      ]
+    },
+    "class_type": "AmiaomiaoH3_MiniMaxH3OverlapRestoreClipStreamV2",
+    "_meta": {
+      "title": "一采 · 原始重叠恢复 V2（pinned）",
+      "ver": "unknown"
+    }
+  },
+  "6090": {
+    "inputs": {
+      "enabled": [
+        "6091",
+        0
+      ],
+      "pass_through": [
+        "41",
+        1
+      ],
+      "clip": [
+        "5",
+        0
+      ]
+    },
+    "class_type": "AmiaomiaoH3_ReleaseTextEncoder",
+    "_meta": {
+      "title": "H3 释放文本编码器",
+      "ver": "unknown"
+    }
+  },
+  "6091": {
+    "inputs": {
+      "value": true
+    },
+    "class_type": "easy boolean",
+    "_meta": {
+      "title": "二采前释放文本编码器",
+      "cnr_id": "comfyui-easy-use",
+      "ver": "unknown"
+    }
+  },
+  "6108": {
+    "inputs": {
+      "project_name": "H3_视频生成",
+      "mode": "全新段落",
+      "clip_selection": "latest",
+      "passes": "双采",
+      "context_length": "22",
+      "enable_audio_context": false,
+      "audio_context_length": 24,
+      "draft_only": false,
+      "refine_clip": "",
+      "refine_revision": "",
+      "stage_plan": "",
+      "hold_mode": "masked",
+      "geiru_drop": false
+    },
+    "class_type": "AmiaomiaoH3_MiniMaxClipStagePickerMotionV2",
+    "_meta": {
+      "title": "04 · 项目、全新生成 / 接续 / 补二采",
+      "ver": "unknown"
+    }
+  },
+  "6155": {
+    "inputs": {
+      "latent": [
+        "41",
+        0
+      ],
+      "link": [
+        "42",
+        5
+      ],
+      "trim_frames": [
+        "42",
+        1
+      ],
+      "context_latent": [
+        "6108",
+        1
+      ]
+    },
+    "class_type": "AmiaomiaoH3_MiniMaxH3MotionContextPreparedHoldV2",
+    "_meta": {
+      "title": "二采准备之后锁帧 · V2",
+      "ver": "unknown"
+    }
+  },
+  "6011_6009": {
+    "inputs": {
+      "sampler_name": "euler"
+    },
+    "class_type": "KSamplerSelect",
+    "_meta": {
+      "title": "K采样器选择",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.3"
+    }
+  },
+  "6005_5997": {
+    "inputs": {
+      "sampler_name": "euler"
+    },
+    "class_type": "KSamplerSelect",
+    "_meta": {
+      "title": "K采样器选择",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.3"
+    }
+  },
+  "6011_6007": {
+    "inputs": {
+      "noise_seed": [
+        "38",
+        0
+      ]
+    },
+    "class_type": "RandomNoise",
+    "_meta": {
+      "title": "随机噪波",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.3"
+    }
+  },
+  "6005_5995": {
+    "inputs": {
+      "noise_seed": [
+        "38",
+        0
+      ]
+    },
+    "class_type": "RandomNoise",
+    "_meta": {
+      "title": "随机噪波",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.3"
+    }
+  },
+  "6011_6006": {
+    "inputs": {
+      "model": [
+        "18",
+        0
+      ],
+      "conditioning": [
+        "36",
+        0
+      ]
+    },
+    "class_type": "BasicGuider",
+    "_meta": {
+      "title": "基本引导器",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.3"
+    }
+  },
+  "6011_6008": {
+    "inputs": {
+      "noise": [
+        "6011_6007",
+        0
+      ],
+      "guider": [
+        "6011_6006",
+        0
+      ],
+      "sampler": [
+        "6011_6009",
+        0
+      ],
+      "sigmas": [
+        "22",
+        0
+      ],
+      "latent_image": [
+        "36",
+        2
+      ]
+    },
+    "class_type": "SamplerCustomAdvanced",
+    "_meta": {
+      "title": "自定义采样器（高级）",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.3"
+    }
+  },
+  "39_5898": {
+    "inputs": {
+      "samples": [
+        "6010",
+        0
+      ],
+      "vae": [
+        "7",
+        0
+      ]
+    },
+    "class_type": "VAEDecodeAudio",
+    "_meta": {
+      "title": "VAE解码（音频）",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.3"
+    }
+  },
+  "39_5899": {
+    "inputs": {
+      "samples": [
+        "6010",
+        0
+      ],
+      "vae": [
+        "6",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAE解码",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.3"
+    }
+  },
+  "39_5900": {
+    "inputs": {
+      "trim_frames": [
+        "36",
+        1
+      ],
+      "fps": 24,
+      "match_tail": true,
+      "frames_cap": [
+        "35",
+        3
+      ],
+      "images": [
+        "39_5899",
+        0
+      ],
+      "audio": [
+        "39_5898",
+        0
+      ],
+      "tail_drop": [
+        "36",
+        3
+      ]
+    },
+    "class_type": "AmiaomiaoH3_MiniMaxH3MotionContextTrimClipStreamV2",
+    "_meta": {
+      "title": "H3 Motion Context Trim V2 (Toolbox)",
+      "ver": "unknown"
+    }
+  },
+  "6005_6000": {
+    "inputs": {
+      "model": [
+        "17",
+        0
+      ],
+      "conditioning": [
+        "6090",
+        0
+      ]
+    },
+    "class_type": "BasicGuider",
+    "_meta": {
+      "title": "基本引导器",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.3"
+    }
+  },
+  "6005_5996": {
+    "inputs": {
+      "noise": [
+        "6005_5995",
+        0
+      ],
+      "guider": [
+        "6005_6000",
+        0
+      ],
+      "sampler": [
+        "6005_5997",
+        0
+      ],
+      "sigmas": [
+        "22",
+        1
+      ],
+      "latent_image": [
+        "6155",
+        0
+      ]
+    },
+    "class_type": "SamplerCustomAdvanced",
+    "_meta": {
+      "title": "自定义采样器（高级）",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.3"
+    }
+  },
+  "6012_5998": {
+    "inputs": {
+      "samples": [
+        "6004",
+        0
+      ],
+      "vae": [
+        "6",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAE解码",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.3"
+    }
+  },
+  "6012_5999": {
+    "inputs": {
+      "samples": [
+        "6004",
+        0
+      ],
+      "vae": [
+        "7",
+        0
+      ]
+    },
+    "class_type": "VAEDecodeAudio",
+    "_meta": {
+      "title": "VAE解码（音频）",
+      "cnr_id": "comfy-core",
+      "ver": "0.46.3"
+    }
+  },
+  "6012_6001": {
+    "inputs": {
+      "trim_frames": [
+        "42",
+        1
+      ],
+      "fps": 24,
+      "match_tail": true,
+      "frames_cap": [
+        "35",
+        3
+      ],
+      "images": [
+        "6012_5998",
+        0
+      ],
+      "audio": [
+        "6012_5999",
+        0
+      ],
+      "tail_drop": [
+        "42",
+        3
+      ]
+    },
+    "class_type": "AmiaomiaoH3_MiniMaxH3MotionContextTrimClipStreamV2",
+    "_meta": {
+      "title": "H3 Motion Context Trim V2 (Toolbox)",
+      "ver": "unknown"
+    }
+  }
+}
