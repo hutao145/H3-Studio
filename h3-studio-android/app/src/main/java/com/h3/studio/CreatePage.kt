@@ -267,6 +267,9 @@ private fun PromptCard(mode: String) {
                 Icon(MiuixIcons.Symbol.FullScreen.toImageVector(), contentDescription = "展开编辑", modifier = Modifier.size(20.dp))
             }
         }
+        if (mode == "motion" || mode == "image") ArrowPreference(
+            title = "提示词参考", onClick = { navigator.open(PromptReferencesPage(mode)) },
+        )
     }
 }
 

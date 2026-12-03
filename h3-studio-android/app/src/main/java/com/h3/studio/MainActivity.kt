@@ -166,6 +166,8 @@ fun App(initialPage: AppPage = AppPage.Main) {
                 entry<CutPreviewPage> { page -> CutPreviewScreen(page.source) }
                 entry<ComputerFilesPage> { page -> ComputerFilesScreen(page) }
                 entry<LicensePage> { page -> LicenseScreen(page.name) }
+                entry<PromptReferencesPage> { page -> PromptReferencesScreen(page.mode) }
+                entry<PromptReferencePage> { page -> PromptReferenceScreen(page.name) }
                 entry<MediaPage>(swipeDismiss = NavSwipeDirection.None) { page -> MediaScreen(page.output, page.url) }
             }
             if (sheetsAllowed) Sheets(sheetBackdrop, onDismissFinished = { sheetMounted = false })

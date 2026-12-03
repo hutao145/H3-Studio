@@ -1,0 +1,33 @@
+subject_definitions:
+<Subject 1> is the target character defined by <Picture 1>. Preserve the character's facial identity, body proportions, hairstyle, hair color, eyes, clothing, accessories, footwear, and distinctive anatomical or mechanical features. Use the reference views to identify one consistent character.
+<Picture 2> is the primary pose, expression, and composition reference. It defines the visible body arrangement, joint positions, limb directions, hand gestures, contact points, head orientation, gaze, camera angle, perspective, framing, and overlap order.
+
+summary:
+Create one still image of <Subject 1> in the pose and composition of <Picture 2>. Use <Picture 1> for character identity and outfit, and <Picture 2> for body geometry and camera placement. Render the result in a PBR–NPR hybrid 3D anime style.
+
+retention_analysis:
+<Subject 1> (appears in [Shot 1]): partially_preserved — preserve the character design and complete outfit from <Picture 1>; adapt the pose, expression, visible surfaces, and rendering to the target image.
+<Picture 2> (appears in [Shot 1]): partially_preserved — preserve the pose, expression, camera geometry, framing, contact relationships, and occlusions; replace its original character and clothing with <Subject 1>.
+
+detailed_description:
+Create one stylized 3D anime still with sculpted forms, clean NPR facial shadow shapes, and PBR material response. Preserve anime facial proportions, with softly shaded skin, broad stylized hair highlights, and distinct fabric, metal, and translucent materials where appropriate.
+
+[Shot 1] Recreate the visible pose and composition of <Picture 2> using <Subject 1>. Match the reference's camera elevation, viewing direction, perspective, image orientation, and crop. Preserve the character's placement and apparent size within the frame.
+
+Follow the actual body geometry in <Picture 2>: the positions and orientations of the head, shoulders, torso, pelvis, elbows, wrists, knees, and ankles; the bend of each joint; and the spacing and overlap between limbs. Preserve the reference's foreshortening and distinguish limbs that are in front from those partially concealed behind the body.
+
+Each arm forms one continuous connection from its own shoulder through the elbow and wrist to its hand. Each leg connects from its own hip through the knee and ankle to its foot. Match the visible hand gestures and finger arrangement directly to <Picture 2>. Keep concealed body parts naturally concealed within the same pose and framing.
+
+Preserve the reference's support and contact relationships. Body parts touching a surface remain in contact with that surface; lifted body parts retain their reference positions. Hands touching the body or an object meet the same target at the same location. Use subtle contact shadows and local compression where appropriate.
+
+Match the head rotation, facial expression, and gaze of <Picture 2> while retaining <Subject 1>'s recognizable facial identity. Fit the hairstyle, clothing, accessories, and footwear from <Picture 1> around the established pose. Fabric folds, hanging hair, loose straps, and attached features respond naturally to gravity and contact. Allow natural occlusion and cropping of costume details while preserving the reference's joint placement and composition.
+
+Use the setting and supporting surfaces visible in <Picture 2>. If it has a blank background, retain a simple neutral background, adding only the minimal supporting surface required by the visible pose. Apply soft coherent lighting and readable material shading.
+
+Produce one character in one continuous still image. The final body arrangement and camera view follow <Picture 2>, and the character identity and outfit follow <Picture 1>.
+
+overall_soundscape:
+N/A
+
+non_diegetic_music:
+N/A

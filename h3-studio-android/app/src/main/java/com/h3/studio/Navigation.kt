@@ -58,6 +58,10 @@ data class ComputerFilesPage(val kind: String, val forCut: Boolean = false) : Na
 
 data class LicensePage(val name: String) : NavKey
 
+data class PromptReferencesPage(val mode: String) : NavKey
+
+data class PromptReferencePage(val name: String) : NavKey
+
 data class MediaPage(val output: Output, val url: String) : NavKey
 
 class AppNavigator(val stack: NavBackStack, val cutSource: MutableState<CutSource?>) {
@@ -89,6 +93,8 @@ fun rememberAppNavigator(initialPage: AppPage): AppNavigator {
                     is ComputerFilesPage -> JSONObject().put("computer", page.kind).put("forCut", page.forCut)
                     is CutPreviewPage -> JSONObject().put("cutPath", page.source.path).put("external", page.source.external)
                     is LicensePage -> JSONObject().put("license", page.name)
+                    is PromptReferencesPage -> JSONObject().put("promptReferences", page.mode)
+                    is PromptReferencePage -> JSONObject().put("promptReference", page.name)
                     is MediaPage -> JSONObject().put("url", page.url).put("id", page.output.id)
                         .put("filename", page.output.filename).put("subfolder", page.output.subfolder).put("type", page.output.type)
                         .put("video", page.output.video).put("audio", page.output.audio).put("name", page.output.displayName)
@@ -102,6 +108,8 @@ fun rememberAppNavigator(initialPage: AppPage): AppNavigator {
                     page.has("computer") -> ComputerFilesPage(page.getString("computer"), page.optBoolean("forCut"))
                     page.has("cutPath") -> CutPreviewPage(CutSource(page.getString("cutPath"), page.getBoolean("external")))
                     page.has("license") -> LicensePage(page.getString("license"))
+                    page.has("promptReferences") -> PromptReferencesPage(page.getString("promptReferences"))
+                    page.has("promptReference") -> PromptReferencePage(page.getString("promptReference"))
                     else -> MediaPage(Output(id = page.getString("id"), filename = page.getString("filename"),
                         subfolder = page.getString("subfolder"), type = page.getString("type"), video = page.getBoolean("video"),
                         audio = page.getBoolean("audio"), displayName = page.getString("name"), sourceUrl = page.getString("url")), page.getString("url"))

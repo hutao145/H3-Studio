@@ -96,6 +96,9 @@ fun PromptScreen() {
             }
         }
         section("编辑工具", "tools") {
+            if (mode == "motion" || mode == "image") ArrowPreference(
+                title = "提示词参考", onClick = { navigator.open(PromptReferencesPage(mode)) },
+            )
             ArrowPreference(title = "引用素材", onClick = { Ui.open("tokens") })
             ArrowPreference(title = "清空描述", onClick = { Ui.open("clear") })
         }
