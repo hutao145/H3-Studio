@@ -30,7 +30,7 @@ Android 17 上首次连接需允许系统弹出的局域网／附近设备权限
 
 ## 版本编号
 
-当前展示版本为 `0.123`。小更新按 `0.1 → 0.11 → 0.12 → …`，大更新才进入 `0.2`，后续小更新为 `0.21`、`0.22`。Android 内部安装编号保持递增，可以直接覆盖安装旧版，保留原数据。
+当前展示版本为 `0.124`。小更新按 `0.1 → 0.11 → 0.12 → …`，大更新才进入 `0.2`，后续小更新为 `0.21`、`0.22`。Android 内部安装编号保持递增，可以直接覆盖安装旧版，保留原数据。
 
 生图与动作迁移的描述卡片、展开编辑页均提供「提示词参考」入口。每种模式内置一份 Skill 和一份简单提示词，详情页可离线阅读、长按选取及复制全文。Skill 用于交给 AI 生成提示词，简单提示词可手动粘贴到描述中；内置正文保留提供的原文。
 
@@ -71,7 +71,7 @@ Android 17 上首次连接需允许系统弹出的局域网／附近设备权限
 
 ## ComfyUI 依赖
 
-内置模板来自 `E:\AI\ai projects\comfyui codex\mobile\image-api.json`、`video-api.json` 和 `motion-api.json`。应用资产为 `app/src/main/assets/workflows.json`，包含执行图和原工作流元数据，不重建用户的节点图。
+生图模板保留原版；视频生成使用 `../distribution/workflows/v1.1/phone-workflows-v1.1.json` 的 video，动作迁移使用 `../distribution/workflows/v1.1-no-audio-vae/motion-no-audio-vae.json` 的 motion。应用资产为 `app/src/main/assets/workflows.json`，同时保存执行图与桌面节点图。
 
 服务端继续使用现有 Toolbox、PH3、rgthree 及其他模板依赖节点和模型。电脑目录接口来自已有的 `ComfyUI-H3-Phone-Files` 插件，1.2.0 同步扩展了视频、音频文件过滤与导入。插件源码在 `E:\AI\ai projects\comfyui codex\mobile\computer_files\__init__.py`，使用该项目的 `mobile/install_phone.py` 安装；修改 Python 接口后需要重启 ComfyUI。应用不会安装模型或修改电脑工作流；缺少节点、模型或素材时，提交错误面板显示 ComfyUI 返回的原因。
 
@@ -112,6 +112,6 @@ Android 17 上首次连接需允许系统弹出的局域网／附近设备权限
 
 ## Toolbox 更新适配
 
-0.123 根据电脑实际节点选择旧版或 Motion Context V2 工作流，支持新卡片的接续及补二采。新增兼容节点用于保留已有行为和继承卡片记录；手机暂未增加 masked／Geiru Drop 的独立参数开关。参考库保存使用服务端归档后的路径，按钮明确为「将当前参考存入此库」。
+0.124 内置新版 v1.1 视频生成和无音频 VAE 动作迁移图，默认 4＋4 步、Masked V2、关闭额外尾帧丢弃；接续和补二采沿用卡片记录。动作迁移两采共用参考素材，原声自动跟随所选动作视频；关闭「保留视频原声」时只输出画面。「二采沿用动作提示词」只切换主描述与细节描述，不改变参考视频连接。首次升级将仍等于 0.123 默认值的参数迁移到新版，保留自定义参数、所选素材及项目。参考库保存继续使用服务端归档路径。
 
 后续更新使用 [配套更新说明](../distribution/README.md) 中的脚本，预检、备份并保留独立兼容层。重启电脑服务后，在「设置 → 连接电脑」查看 Toolbox 适配状态。

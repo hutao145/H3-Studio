@@ -285,14 +285,30 @@ object Store {
         loadHiddenOutputs()
         onboarded = prefs.getBoolean("onboarded", false)
         mode = prefs.getString("mode", "image")!!
+        val previousDefaults = if (prefs.getInt("workflow-defaults-version", 0) < 1) {
+            JSONObject(app.assets.open("workflow-defaults-0.123.json").bufferedReader().use { it.readText() })
+        } else null
+        val migration = prefs.edit()
         for (m in MODES) {
-            val form = defaults(m)
+            val currentDefaults = defaults(m)
+            val form = currentDefaults.copy()
             prefs.getString("form-$m", null)?.let { saved ->
                 val json = JSONObject(saved)
                 json.keys().forEach { form.put(it, json.get(it)) }
+                previousDefaults?.optJSONObject(m)?.let { previous ->
+                    // Upgrade untouched defaults once; keep custom settings and selected materials.
+                    for (key in previous.keys()) {
+                        val old = previous.get(key)
+                        val value = form.get(key)
+                        val unchanged = if (old is Number && value is Number) old.toDouble() == value.toDouble() else old == value
+                        if (unchanged) form.put(key, currentDefaults.get(key))
+                    }
+                }
             }
             forms[m] = form
+            if (previousDefaults != null && m != "image") migration.putString("form-$m", form.toString())
         }
+        if (previousDefaults != null) migration.putInt("workflow-defaults-version", 1).apply()
     }
 
     private fun defaults(mode: String): JSONObject {
@@ -309,7 +325,7 @@ object Store {
         val motion = mode == "motion"
         val refs = JSONObject(inputs("5994").getString("references"))
         return refs.put("prompt", if (motion) inputs("27").getString("text") else "")
-            .put("secondReference", false).put("keepAudio", true)
+            .put("secondReference", motion && inputs("6152").getBoolean("value")).put("keepAudio", true)
             .put("detailPrompt", if (motion) inputs("6153").getString("value") else "")
             .put("images", JSONArray()).put("audios", JSONArray()).put("videos", JSONArray())
             .put("ratio", gen.get("ratio")).put("orientation", gen.get("orientation")).put("mp", gen.get("megapixels"))

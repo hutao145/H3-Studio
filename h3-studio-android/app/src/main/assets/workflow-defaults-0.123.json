@@ -1,0 +1,25 @@
+{
+  "video": {
+    "seconds": 8,
+    "mp": 0.4,
+    "upscale": 1.5,
+    "pad": false,
+    "customHeight": 768,
+    "refMP": 1,
+    "first": 3,
+    "second": 3,
+    "draft": true
+  },
+  "motion": {
+    "seconds": 8,
+    "mp": 0.2,
+    "upscale": 1.5,
+    "pad": true,
+    "customHeight": 768,
+    "refMP": 4,
+    "first": 4,
+    "second": 3,
+    "draft": false,
+    "prompt": "Replace the main character in <Video 1> with the character in <Picture 1>. Preserve the identity, appearance, proportions, clothing and visual style of <Picture 1>. Match the full reference video’s actions, poses, movement timing, expression, camera motion and framing. Keep the background, lighting and other objects from <Video 1>. Do not show the reference sheet or its background. Keep the character and motion consistent throughout the entire reference clip."
+  }
+}

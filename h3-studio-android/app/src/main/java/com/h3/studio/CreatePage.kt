@@ -385,8 +385,8 @@ private fun Settings(mode: String) {
             SwitchPreference(
                 checked = f.optBoolean("secondReference"),
                 onCheckedChange = { v -> Store.edit(mode) { put("secondReference", v) } },
-                title = "成片参考动作视频",
-                summary = "关闭时二采只参考角色图",
+                title = "二采沿用动作提示词",
+                summary = "关闭时使用高级设置中的细节描述",
             )
         }
     }

@@ -42,7 +42,7 @@ object Submission {
             mapOf(
                 "seconds" to f.get("seconds"), "ratio" to f.get("ratio"), "orientation" to f.get("orientation"),
                 "megapixels" to f.get("mp"), "upscale" to f.get("upscale"),
-                "follow_reference" to (motion || f.optBoolean("follow")), "pad_reference" to (motion || f.optBoolean("pad")),
+                "follow_reference" to (motion || f.optBoolean("follow")), "pad_reference" to f.optBoolean("pad"),
                 "custom_width" to f.get("customWidth"), "custom_height" to f.get("customHeight"),
             ).forEach { (k, v) -> set("21", k, v) }
             // Also persist local values so the embedded graph agrees if the picker link is disconnected.
@@ -71,9 +71,9 @@ object Submission {
                 val video = f.cards("videos").first { !it.optBoolean("skip") }
                 set("6152", "value", f.optBoolean("secondReference"))
                 set("6153", "value", f.optString("detailPrompt"))
-                set("6209", "value", f.optBoolean("keepAudio", true))
-                set("6200", "media_files", images.toString())
-                set("6200", "target_megapixels", f.get("refMP"))
+                if (!f.optBoolean("keepAudio", true)) {
+                    for (trim in listOf("39_5900", "6012_6001")) graph.inputs(trim).remove("audio")
+                }
                 set("6201", "project_name", video.getString("project"))
                 set("6201", "segment_id", video.getInt("segment_id"))
                 set("6201", "source_mode", video.getString("source"))

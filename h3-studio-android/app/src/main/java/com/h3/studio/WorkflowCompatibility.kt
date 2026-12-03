@@ -26,6 +26,17 @@ internal object WorkflowCompatibility {
     }
 
     private fun motionV2(graph: WorkflowGraph) = with(graph) {
+        if (prompt.getJSONObject("6108").getString("class_type") == PICKER) {
+            // V2 templates already wire PreparedHold and define the defaults for new/continued clips.
+            // Refinement must inherit the per-pass settings saved with the selected draft.
+            if (inputs("6108").optString("refine_clip").isNotBlank()) {
+                for (id in listOf("36", "42")) {
+                    set(id, "hold_mode", "inherit")
+                    set(id, "geiru_drop", "inherit")
+                }
+            }
+            return@with
+        }
         replace("6108", PICKER)
         inputs("6108").put("hold_mode", "pinned").put("geiru_drop", false)
         // inherit is essential for refining drafts that already saved per-pass V2 settings.

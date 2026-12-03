@@ -3,9 +3,20 @@ package com.h3.studio
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Edits the API graph and the saved, flat video workflow together. */
+/** Edits the API graph and the saved workflow together. */
 internal class WorkflowGraph(val prompt: JSONObject, val workflow: JSONObject) {
     val nodes = workflow.cards("nodes").associateBy { it.get("id").toString() }.toMutableMap()
+
+    init {
+        // New exports keep widget order in the named values; older assets store it explicitly.
+        for (node in nodes.values) {
+            val named = node.optJSONObject("widgets_values_named") ?: continue
+            val properties = node.getJSONObject("properties")
+            if (!properties.has("h3_phone_widget_names")) {
+                properties.put("h3_phone_widget_names", JSONArray(named.keys().asSequence().toList()))
+            }
+        }
+    }
 
     fun inputs(id: String): JSONObject = prompt.getJSONObject(id).getJSONObject("inputs")
 
@@ -22,6 +33,7 @@ internal class WorkflowGraph(val prompt: JSONObject, val workflow: JSONObject) {
     }
 
     fun addLoras(id: String, loras: List<JSONObject>) {
+        if (loras.isEmpty()) return
         val node = nodes.getValue(id)
         val names = widgetNames(node).toMutableList()
         val widgets = node.getJSONArray("widgets_values")
@@ -42,6 +54,9 @@ internal class WorkflowGraph(val prompt: JSONObject, val workflow: JSONObject) {
         }
         node.getJSONObject("properties").put("h3_phone_widget_names", JSONArray(names))
         node.put("widgets_values", JSONArray(values))
+        node.put("widgets_values_named", JSONObject().also { ordered ->
+            names.forEach { key -> ordered.put(key, named.get(key)) }
+        })
     }
 
     fun wire(id: String, key: String, source: String, slot: Int) {
@@ -117,14 +132,15 @@ internal class WorkflowGraph(val prompt: JSONObject, val workflow: JSONObject) {
         node.getJSONObject("properties").put("Node name for S&R", type).put("h3_phone_widget_names", JSONArray(names))
     }
 
-    // Video templates contain only real API nodes. Rebuild all three representations of each link.
+    // Rebuild API links while retaining UI-only nodes such as MarkdownNote.
     fun syncLinks() {
         nodes.values.forEach { node ->
             node.cards("inputs").forEach { it.put("link", JSONObject.NULL) }
             node.cards("outputs").forEach { it.put("links", JSONObject.NULL) }
         }
         val links = JSONArray()
-        for ((id, target) in nodes) {
+        for (id in prompt.keys()) {
+            val target = nodes.getValue(id)
             for (key in inputs(id).keys()) {
                 val value = inputs(id).optJSONArray(key) ?: continue
                 val source = nodes.getValue(value.getString(0))
