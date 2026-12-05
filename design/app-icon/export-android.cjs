@@ -24,6 +24,7 @@ async function main() {
   await fs.writeFile(path.join(design, '03-monochrome.svg'), monochrome);
   await sharp(Buffer.from(foreground)).resize(648, 648).png().toFile(path.join(res, 'drawable-nodpi/ic_launcher_foreground.png'));
   await sharp(Buffer.from(monochrome)).resize(648, 648).png().toFile(path.join(res, 'drawable-nodpi/ic_launcher_monochrome.png'));
+  await sharp(Buffer.from(monochrome)).trim().resize(320, 320, {fit: 'contain', background: '#00000000'}).png().toFile(path.join(res, 'drawable-nodpi/ic_about_logo.png'));
   await sharp(Buffer.from(source)).resize(512, 512).png().toFile(path.join(res, 'mipmap/ic_launcher.png'));
   console.log('Exported three-frame glass launcher assets.');
 }

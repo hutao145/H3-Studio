@@ -1,6 +1,7 @@
 package com.h3.studio
 
 import android.graphics.RuntimeShader
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -19,10 +21,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -32,12 +33,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.h3.studio.effect.BgEffectBackground
@@ -99,6 +106,18 @@ fun HeroPage(
     val bg = if (Store.blurMode != BackgroundBlur.Off) rememberLayerBackdrop() else null
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val blend = titleBlend()
+    val density = LocalDensity.current
+    var heroHeight by remember { mutableStateOf(top + 280.dp) }
+    val brandMaterial = if (bg != null) {
+        Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .textureBlur(
+                backdrop = bg,
+                shape = RectangleShape,
+                blurRadius = 80f,
+                colors = BlurColors(blendColors = blend),
+                contentBlendMode = BlendMode.DstIn,
+            )
+    } else Modifier
     BgEffectBackground(
         dynamicBackground = true,
         modifier = Modifier.fillMaxSize(),
@@ -106,36 +125,38 @@ fun HeroPage(
         alpha = { 1f - progress() },
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(top = top + 76.dp).graphicsLayer {
-                val p = progress()
-                alpha = 1f - (p * 1.6f).coerceAtMost(1f)
-                scaleX = 1f - p * 0.06f
-                scaleY = 1f - p * 0.06f
-            },
+            modifier = Modifier.fillMaxWidth()
+                .onSizeChanged { heroHeight = with(density) { it.height.toDp() } }
+                .padding(top = top + 76.dp, bottom = 32.dp)
+                .graphicsLayer {
+                    val p = progress()
+                    alpha = 1f - (p * 1.6f).coerceAtMost(1f)
+                    scaleX = 1f - p * 0.06f
+                    scaleY = 1f - p * 0.06f
+                },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            Image(
+                painter = painterResource(R.drawable.ic_about_logo),
+                contentDescription = null,
+                colorFilter = ColorFilter.tint(MiuixTheme.colorScheme.onSurface),
+                modifier = Modifier.size(80.dp).then(brandMaterial),
+            )
+            Spacer(Modifier.height(16.dp))
             Text(
                 title,
-                fontSize = 40.sp,
-                fontWeight = FontWeight.Bold,
+                fontSize = 35.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
                 color = MiuixTheme.colorScheme.onSurface,
-                modifier = if (bg != null) {
-                    Modifier.textureBlur(
-                        backdrop = bg,
-                        shape = RoundedCornerShape(16.dp),
-                        blurRadius = 150f,
-                        colors = BlurColors(blendColors = blend),
-                        contentBlendMode = BlendMode.DstIn,
-                    )
-                } else {
-                    Modifier
-                },
+                modifier = Modifier.padding(horizontal = 16.dp).then(brandMaterial),
             )
             Text(
                 subtitle,
                 fontSize = 14.sp,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.padding(top = 6.dp),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 4.dp, start = 16.dp, end = 16.dp),
             )
         }
         CompositionLocalProvider(LocalCardBackdrop provides bg) {
@@ -146,7 +167,7 @@ fun HeroPage(
                 overscrollEffect = null,
             ) {
                 item(key = "hero") {
-                    Spacer(Modifier.fillMaxWidth().height(top + 190.dp).onSizeChanged { onHeroHeight(it.height / 2) })
+                    Spacer(Modifier.fillMaxWidth().height(heroHeight).onSizeChanged { onHeroHeight(it.height / 2) })
                 }
                 content()
             }

@@ -30,19 +30,11 @@ fun AdvancedScreen() {
         section("画面", "size") {
             Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                 NumberField("参考图像素量（百万）", form.optString("refMP")) { value -> value.toDoubleOrNull()?.let { Store.edit(mode) { put("refMP", it) } } }
-                NumberField("画面像素量（百万）", form.optString("mp")) { value -> value.toDoubleOrNull()?.let { Store.edit(mode) { put("mp", it) } } }
-            }
-            if (video) {
-                val ratios = listOf("1:1", "5:4", "4:3", "3:2", "16:9", "1.85:1", "2:1", "21:9", "2.39:1", "自定义")
-                H3DropdownPreference(items = ratios, selectedIndex = ratios.indexOf(form.optString("ratio")).coerceAtLeast(0), title = "画面比例",
-                    onSelectedIndexChange = { index -> Store.edit(mode) { put("ratio", ratios[index]) } })
-                H3DropdownPreference(items = listOf("横屏", "竖屏"), selectedIndex = if (form.optString("orientation") == "竖") 1 else 0, title = "方向",
-                    onSelectedIndexChange = { index -> Store.edit(mode) { put("orientation", if (index == 1) "竖" else "横") } })
-                if (form.optString("ratio") == "自定义") Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
-                    NumberField("宽度（像素）", form.optString("customWidth")) { value -> value.toIntOrNull()?.let { Store.edit(mode) { put("customWidth", it) } } }
-                    NumberField("高度（像素）", form.optString("customHeight")) { value -> value.toIntOrNull()?.let { Store.edit(mode) { put("customHeight", it) } } }
+                if (!video || form.getString("ratio") != CustomVideoRatio) {
+                    NumberField("画面像素量（百万）", form.optString("mp")) { value -> value.toDoubleOrNull()?.let { Store.edit(mode) { put("mp", it) } } }
                 }
             }
+            if (video) VideoFramePreference(mode, form)
         }
         if (video) {
             section("采样与画质", "sampling") {

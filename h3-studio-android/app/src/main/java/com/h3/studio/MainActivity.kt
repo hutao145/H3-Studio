@@ -255,7 +255,10 @@ private fun AboutScreen() {
     val page = rememberPageBackdrop()
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().recordBackdrop(page)) {
-            HeroPage("H3 创作", "版本 ${BuildConfig.VERSION_NAME}", state, { hero = it }, { progress }, 40) { aboutPage() }
+            HeroPage(
+                title = "H3 创作", subtitle = "${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE})",
+                state = state, onHeroHeight = { hero = it }, progress = { progress }, bottomPadding = 40,
+            ) { aboutPage() }
         }
         H3TopAppBar(
             title = "关于", backdrop = page, expandable = false, isContentScrolled = state.canScrollBackward,

@@ -2,23 +2,19 @@ package com.h3.studio
 
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Computer
-import top.yukonga.miuix.kmp.icon.symbol.Settings
-import top.yukonga.miuix.kmp.icon.symbol.Theme
+import top.yukonga.miuix.kmp.icon.symbol.Book
+import top.yukonga.miuix.kmp.icon.symbol.ComputerBackupRestore
 import top.yukonga.miuix.kmp.icon.symbol.Info
-import top.yukonga.miuix.kmp.icon.symbol.Help
-import top.yukonga.miuix.kmp.symbol.toImageVector
-import androidx.compose.runtime.Composable
-import androidx.compose.foundation.layout.size
-import androidx.compose.ui.graphics.vector.ImageVector
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.icon.symbol.Theme
+import top.yukonga.miuix.kmp.icon.symbol.Tune
+import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.symbol.VariableSymbol
 
 private data class License(val name: String, val license: String, val owner: String, val use: String, val url: String)
 
@@ -42,23 +38,23 @@ private val REFERENCES = listOf(
 fun LazyListScope.settingsPage() {
     section("连接", "connection") {
         SettingsLink("连接电脑", Store.connectionStatus + " · " + Store.server.substringAfter("://"),
-            MiuixIcons.Symbol.Computer.toImageVector(), AppPage.Connection)
+            MiuixIcons.Symbol.ComputerBackupRestore, AppPage.Connection)
     }
     section("偏好", "preferences") {
-        SettingsLink(AppPage.Appearance.title, "底栏、返回手势与主题色", MiuixIcons.Symbol.Theme.toImageVector(), AppPage.Appearance)
-        SettingsLink(AppPage.Preferences.title, "作品显示、生成时亮屏", MiuixIcons.Symbol.Settings.toImageVector(), AppPage.Preferences)
+        SettingsLink(AppPage.Appearance.title, "底栏、返回手势与主题色", MiuixIcons.Symbol.Theme, AppPage.Appearance)
+        SettingsLink(AppPage.Preferences.title, "作品显示、生成时亮屏", MiuixIcons.Symbol.Tune, AppPage.Preferences)
     }
     section("帮助与关于", "help") {
-        SettingsLink("使用说明", "连接、工作流与素材库", MiuixIcons.Symbol.Help.toImageVector(), AppPage.Help)
-        SettingsLink("关于 H3 创作", BuildConfig.VERSION_NAME, MiuixIcons.Symbol.Info.toImageVector(), AppPage.About)
+        SettingsLink("使用说明", "连接、工作流与素材库", MiuixIcons.Symbol.Book, AppPage.Help)
+        SettingsLink("关于 H3 创作", BuildConfig.VERSION_NAME, MiuixIcons.Symbol.Info, AppPage.About)
     }
 }
 
 @Composable
-private fun SettingsLink(title: String, summary: String, icon: ImageVector, page: AppPage) {
+private fun SettingsLink(title: String, summary: String, icon: VariableSymbol, page: AppPage) {
     val navigator = LocalNavigator.current
     ArrowPreference(title = title, summary = summary, onClick = { navigator.open(page) }, startAction = {
-        Icon(icon, contentDescription = null, modifier = Modifier.padding(end = 12.dp).size(24.dp), tint = MiuixTheme.colorScheme.onSurface)
+        SettingsSymbol(icon, category = true)
     })
 }
 

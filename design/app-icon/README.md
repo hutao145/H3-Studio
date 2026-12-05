@@ -9,6 +9,7 @@
 - `03-monochrome.svg`：系统单色图层，使用透明度表现叠层，取景框为镂空。
 - `03-launcher-preview.png`：圆角、圆形和示例主题配色的合成预览；不是手机截图。
 - 自适应图标使用满版背景与独立前景，由桌面决定外部形状；前景位于 108dp 图层中央，留出裁切与动画空间。
+- `ic_about_logo.png`：从同一单色源裁去桌面留白的关于页标志，由页面动态流光上色；不含图标底板。
 - App 资源位于 `../../h3-studio-android/app/src/main/res/` 的 drawable、drawable-nodpi、mipmap 和 mipmap-anydpi-v26 目录。传统 PNG 同步更新。
 
 `export-android.cjs` 从原始 SVG 导出前景、单色图和传统 PNG：

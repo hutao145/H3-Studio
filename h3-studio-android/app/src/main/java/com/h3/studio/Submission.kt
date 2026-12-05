@@ -163,13 +163,12 @@ private object MotionV16 {
 
     private fun configureSize(graph: WorkflowGraph, form: JSONObject, info: JSONObject) = with(graph) {
         val ratio = form.getString("ratio")
-        if (ratio == "自定义") {
+        if (ratio == CustomVideoRatio) {
             set("261", "width", align(form.getDouble("customWidth")))
             set("261", "height", align(form.getDouble("customHeight")))
             return@with
         }
-        val (w, h) = ratio.split(':')
-        val (width, height) = if (form.getString("orientation") == "竖") h to w else w to h
+        val (width, height) = ratio.orientedRatio(form.getString("orientation") == "竖").split(':')
         val options = info.getJSONObject("ResolutionSelector").getJSONObject("input")
             .getJSONObject("required").getJSONArray("aspect_ratio").getJSONObject(1).getJSONArray("options")
         val match = (0 until options.length()).map(options::getString)

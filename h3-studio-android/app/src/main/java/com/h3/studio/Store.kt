@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -289,8 +290,8 @@ object Store {
         context = app
         prefs = app.getSharedPreferences("h3", Context.MODE_PRIVATE)
         clientId = prefs.getString("comfy-client-id", null)
-            ?: ("app-" + java.util.UUID.randomUUID()).also {
-                prefs.edit().putString("comfy-client-id", it).apply()
+            ?: ("app-" + java.util.UUID.randomUUID()).also { id ->
+                prefs.edit { putString("comfy-client-id", id) }
             }
         resultDensity = prefs.getInt("result-density", 0)
         cropThumbnails = prefs.getBoolean("crop-thumbnails", false)
@@ -346,7 +347,10 @@ object Store {
                 migration.putString("form-$m", form.toString())
             }
         }
-        if (defaultsVersion < 2) migration.putInt("workflow-defaults-version", 2).apply()
+        if (defaultsVersion < 2) {
+            migration.putInt("workflow-defaults-version", 2)
+            migration.apply()
+        }
     }
 
     private fun defaults(mode: String, motionV16: Boolean = true): JSONObject {

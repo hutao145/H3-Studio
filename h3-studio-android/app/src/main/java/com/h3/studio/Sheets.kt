@@ -118,7 +118,7 @@ private val TITLES = mapOf(
     "clear" to "清空描述？", "refs" to "角色图片", "stop" to "停止当前生成？",
     "source:audio" to "添加音频", "library:audio" to "音频素材库",
     "result-projects" to "选择项目", "browse-clips" to "项目片段", "submission-error" to "提交失败", "output-actions" to "作品操作",
-    "clip-actions" to "片段操作",
+    "clip-actions" to "片段操作", "frame:video" to "画幅", "frame:motion" to "画幅",
 )
 
 @Composable
@@ -211,6 +211,7 @@ fun Sheets(backdrop: LayerBackdrop?, onDismissFinished: () -> Unit) {
                     shown == "library:audio" -> ReferenceLibrary("audio")
                     shown == "library:video" -> VideoLibrary()
                     libraryPicker -> LibraryDirectory(scope = shown.substringAfter(':'), onDone = { if (Ui.sheet == shown) Ui.back() })
+                    shown.startsWith("frame:") -> VideoFrameSheet(shown.substringAfter(':'))
                     shown == "project" -> Projects(projectsByServer)
                     shown == "clips" -> Clips()
                     shown == "browse-clips" -> ResultsProjectClips()

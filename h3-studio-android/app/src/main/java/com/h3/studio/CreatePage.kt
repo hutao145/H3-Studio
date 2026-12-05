@@ -78,11 +78,6 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 private val ACTIONS = listOf("new" to "新片段", "continue" to "接续上一段", "refine" to "提升已有片段画质")
-private val VIDEO_RATIOS = listOf(
-    Triple("16:9", "竖", "竖屏 9:16"), Triple("16:9", "横", "横屏 16:9"), Triple("1:1", "横", "方图 1:1"),
-    Triple("4:3", "竖", "竖屏 3:4"), Triple("4:3", "横", "横屏 4:3"),
-)
-
 @Composable
 fun CreateWorkspace(bottomBarHeight: Dp) {
     val mode = Store.mode
@@ -205,7 +200,14 @@ fun LazyListScope.createPage(mode: String) {
             Panel(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp), insideMargin = PaddingValues(0.dp)) {
                 BasicComponent(
                     title = "生成参数",
-                    summary = if (expanded) null else f.optString("ratio").substringBefore(" ") + " · " + f.optDouble("mp").mpLabel(),
+                    summary = when {
+                        expanded -> null
+                        !image && f.getString("ratio") == CustomVideoRatio -> f.videoFrameLabel()
+                        else -> {
+                            val frame = if (image) f.getString("ratio").substringBefore(' ') else f.videoFrameLabel()
+                            "$frame · ${f.getDouble("mp").mpLabel()}"
+                        }
+                    },
                     onClick = { expanded = !expanded },
                     endActions = {
                         Icon(
@@ -353,25 +355,19 @@ private fun Settings(mode: String) {
             onSelectedIndexChange = { i -> Store.edit(mode) { put("ratio", ratios[i]) } },
         )
     } else {
-        val current = VIDEO_RATIOS.indexOfFirst { it.first == f.optString("ratio") && it.second == f.optString("orientation") }
+        VideoFramePreference(mode, f)
+    }
+    if (image || f.getString("ratio") != CustomVideoRatio) {
+        val sizes = if (image) listOf(0.5, 1.0, 2.0) else listOf(0.2, 0.4, 0.8)
+        val mp = f.optDouble("mp")
+        val sizeOptions = if (sizes.any { it == mp }) sizes else sizes + mp
         H3DropdownPreference(
-            items = VIDEO_RATIOS.map { it.third },
-            selectedIndex = current.coerceAtLeast(0),
-            title = "画面比例",
-            summary = if (current < 0) f.optString("ratio") + " · " + f.optString("orientation") else null,
-            showValue = current >= 0,
-            onSelectedIndexChange = { i -> Store.edit(mode) { put("ratio", VIDEO_RATIOS[i].first).put("orientation", VIDEO_RATIOS[i].second) } },
+            items = sizeOptions.map { it.mpLabel() },
+            selectedIndex = sizeOptions.indexOf(mp),
+            title = "画质",
+            onSelectedIndexChange = { i -> Store.edit(mode) { put("mp", sizeOptions[i]) } },
         )
     }
-    val sizes = if (image) listOf(0.5, 1.0, 2.0) else listOf(0.2, 0.4, 0.8)
-    val mp = f.optDouble("mp")
-    val sizeOptions = if (sizes.any { it == mp }) sizes else sizes + mp
-    H3DropdownPreference(
-        items = sizeOptions.map { it.mpLabel() },
-        selectedIndex = sizeOptions.indexOf(mp),
-        title = "画质",
-        onSelectedIndexChange = { i -> Store.edit(mode) { put("mp", sizeOptions[i]) } },
-    )
     if (image) {
         SwitchPreference(checked = f.optBoolean("optimize", true), onCheckedChange = { v -> Store.edit(mode) { put("optimize", v) } }, title = "自动优化描述")
     } else {
