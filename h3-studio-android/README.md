@@ -4,14 +4,14 @@
 
 ## 安装与连接
 
-1. 在手机安装 `D:\ctrl\下载\H3创作.apk`。这是启用 R8 优化和资源压缩的 Release APK，关闭调试，沿用现有本地开发签名以覆盖安装已有的 H3 创作，保留地址和创作草稿。同一安装包另存为 `H3创作-release.apk`。
+1. 在手机安装编译好的 Release APK（`h3-studio-android/app/build/outputs/apk/release/H3创作-release.apk`）或从 GitHub Releases 下载安装包。
 2. 手机与电脑连接同一局域网或热点，保持电脑上的 ComfyUI 运行。
 3. 在引导页或“设置 → 连接电脑”填写 ComfyUI 地址，使用电脑实际 IPv4 地址和 ComfyUI 端口；换网络后地址可能改变。不要在手机上填 `127.0.0.1`。
 4. 显示“已连接”后，在创作页选择图片、视频或动作迁移。
 
 如果连不上，先用手机浏览器打开同一地址。ComfyUI 需要监听局域网地址（例如启动参数 `--listen 0.0.0.0`）；电脑防火墙需要允许它使用的端口。当前运行实例已监听 8188。
 
-旧网页版入口是 `http://10.168.191.11:8188/h3-phone/`。它的 API 和 WebSocket 使用同一地址的 `/prompt`、`/queue`、`/history` 与 `/ws`，没有独立的 App 服务端。App 也支持粘贴这个网页地址或旧的 Toolbox 手机网页地址，保存时自动取出服务地址。
+旧网页版入口格式为 `http://192.168.1.10:8188/h3-phone/`。它的 API 和 WebSocket 使用同一地址的 `/prompt`、`/queue`、`/history` 与 `/ws`，没有独立的 App 服务端。App 也支持粘贴这个网页地址或旧的 Toolbox 手机网页地址，保存时自动取出服务地址。
 
 Android 17 上首次连接需允许系统弹出的局域网／附近设备权限；被拒绝后可用“设置 → 连接电脑 → 应用网络权限”重新授权。如果网页正常而 App 仍连不上，使用“复制诊断信息”获取 HTTP、实时连接与作品同步状态。
 
@@ -82,7 +82,7 @@ Android 17 上首次连接需允许系统弹出的局域网／附近设备权限
 
 统一从项目目录使用 `dev.ps1`：
 
-使用 JDK 21（`D:\ctrl\Android\jdk-21`）和现有 Android SDK。Miuix Nav `0.9.5-rc03` 的内联字节码要求 JVM 21；脚本通过进程内 `GRADLE_OPTS` 指定 Gradle JDK，不修改用户全局 Gradle 设置。
+使用 JDK 21（配置 `JAVA_HOME`）和 Android SDK（配置 `ANDROID_HOME`）。Miuix Nav `0.9.5-rc03` 的内联字节码要求 JVM 21；脚本通过进程内 `GRADLE_OPTS` 指定 Gradle JDK，不修改用户全局 Gradle 设置。
 
 ```powershell
 .\dev.ps1 build

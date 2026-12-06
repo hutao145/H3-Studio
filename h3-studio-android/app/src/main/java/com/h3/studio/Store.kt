@@ -110,6 +110,7 @@ object Store {
     var requestConnection: () -> Unit = {}
     private var connectionCheck: Job? = null
     private var discoveryJob: Job? = null
+    private var autoDiscoverWatchJob: Job? = null
     private var autoScanAttempted = false
     private var dismissedPromptAddresses = emptySet<String>()
     private var localNetworkPermitted = true
@@ -340,7 +341,7 @@ object Store {
             .lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(8).toMutableList()
         templates = JSONObject(app.assets.open("workflows.json").bufferedReader().readText())
             .put("motionV16", JSONObject(app.assets.open("motion-v1.6.json").bufferedReader().use { it.readText() }))
-        server = Api.normalizeAddress(prefs.getString("server", "http://10.168.191.11:8188")!!)
+        server = Api.normalizeAddress(prefs.getString("server", "http://192.168.1.10:8188")!!)
         loadLibrarySelection()
         loadHiddenOutputs()
         onboarded = prefs.getBoolean("onboarded", false)
@@ -513,6 +514,13 @@ object Store {
         if (!connected) {
             connect()
             checkServer()
+            autoDiscoverWatchJob?.cancel()
+            if (autoDiscoverLan && !autoScanAttempted) {
+                autoDiscoverWatchJob = scope.launch {
+                    delay(900)
+                    if (!connected) triggerAutoLanDiscovery()
+                }
+            }
         }
         pollingJob?.cancel()
         pollingJob = scope.launch {
@@ -537,6 +545,7 @@ object Store {
         reconnectJob?.cancel()
         connectionCheck?.cancel()
         discoveryJob?.cancel()
+        autoDiscoverWatchJob?.cancel()
         scanningLan = false
         autoScanAttempted = false
         checkingServer = false
@@ -567,6 +576,16 @@ object Store {
             lanScanError = null
             lanScanDone = false
             discoveredServers = emptyList()
+            var promptDebounceJob: Job? = null
+            fun publishPromptIfNeeded() {
+                if (!promptOnSwitch || !onboarded || connected || scanServer != server) return
+                val candidates = discoveredServers.filter {
+                    it.address != server && it.address !in dismissedPromptAddresses
+                }
+                if (candidates.isNotEmpty()) {
+                    discoveryPromptServers = candidates
+                }
+            }
             try {
                 val outcome = LanDiscovery.scan(
                     context = context,
@@ -581,8 +600,21 @@ object Store {
                                     .thenBy { it.latencyMs }
                             )
                         discoveredServers = next
+                        if (promptOnSwitch && onboarded && !connected && scanServer == server &&
+                            found.address != server && found.address !in dismissedPromptAddresses
+                        ) {
+                            if (discoveryPromptServers.isNotEmpty()) {
+                                publishPromptIfNeeded()
+                            } else if (promptDebounceJob == null) {
+                                promptDebounceJob = scope.launch {
+                                    delay(350)
+                                    publishPromptIfNeeded()
+                                }
+                            }
+                        }
                     }
                 }
+                promptDebounceJob?.cancel()
                 when (outcome) {
                     is LanScanOutcome.Unavailable -> {
                         lanScanError = outcome.reason
@@ -590,19 +622,14 @@ object Store {
                     is LanScanOutcome.Completed -> {
                         discoveredServers = outcome.servers
                         lanScanDone = true
-                        if (promptOnSwitch && onboarded && !connected && scanServer == server) {
-                            val candidates = outcome.servers.filter {
-                                it.address != server && it.address !in dismissedPromptAddresses
-                            }
-                            if (candidates.isNotEmpty()) {
-                                discoveryPromptServers = candidates
-                            }
-                        }
+                        publishPromptIfNeeded()
                     }
                 }
             } catch (cancelled: CancellationException) {
+                promptDebounceJob?.cancel()
                 throw cancelled
             } catch (error: Exception) {
+                promptDebounceJob?.cancel()
                 lanScanError = error.message ?: "局域网搜索失败"
             } finally {
                 scanningLan = false
@@ -724,6 +751,7 @@ object Store {
                     connected = true
                     connectionStatus = "已连接"
                     connectionError = null
+                    autoDiscoverWatchJob?.cancel()
                     discoveryPromptServers = emptyList()
                     recordRecentServer(server)
                     if (!checkingServer) checkServer()

@@ -1,6 +1,6 @@
-# 构建 H3 创作 Android
-# 用法: pwsh -File "E:\AI\ai projects\comfyui miuix\build.ps1"
-# 可选参数: -Task assembleRelease | assembleDebug
+﻿# 构建 H3 创作 Android
+# 用法: pwsh -File .\build.ps1 [-Task assembleRelease | assembleDebug]
+# 需要预先配置环境变量 JAVA_HOME (JDK 21) 和 ANDROID_HOME (Android SDK)
 
 param(
     [ValidateSet('assembleRelease', 'assembleDebug')][string]$Task = 'assembleRelease'
@@ -8,12 +8,18 @@ param(
 
 $ErrorActionPreference = 'Continue'
 
-$jdk     = 'D:\ctrl\Android\jdk-21'
-$sdk     = 'D:\ctrl\Android\Sdk'
+$jdk     = $env:JAVA_HOME
+$sdk     = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { $env:ANDROID_SDK_ROOT }
 $project = Join-Path $PSScriptRoot 'h3-studio-android'
 
-if (-not (Test-Path $jdk)) { Write-Host "ERROR: JDK not found at $jdk" -ForegroundColor Red; exit 1 }
-if (-not (Test-Path $sdk)) { Write-Host "ERROR: SDK not found at $sdk" -ForegroundColor Red; exit 1 }
+if (-not $jdk -or -not (Test-Path $jdk)) {
+    Write-Host "ERROR: 请先设置环境变量 JAVA_HOME 指向 JDK 21 目录" -ForegroundColor Red
+    exit 1
+}
+if (-not $sdk -or -not (Test-Path $sdk)) {
+    Write-Host "ERROR: 请先设置环境变量 ANDROID_HOME 指向 Android SDK 目录" -ForegroundColor Red
+    exit 1
+}
 
 $env:JAVA_HOME        = $jdk
 $env:ANDROID_HOME     = $sdk

@@ -8,6 +8,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -20,7 +22,9 @@ import org.json.JSONObject
 import java.net.Inet4Address
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
-import java.net.Socket
+import java.nio.channels.SelectionKey
+import java.nio.channels.Selector
+import java.nio.channels.SocketChannel
 import java.util.concurrent.TimeUnit
 
 data class DiscoveredServer(
@@ -55,13 +59,14 @@ sealed interface LanScanOutcome {
 
 object LanDiscovery {
     private const val DEFAULT_PORT = 8188
-    private const val TCP_TIMEOUT_MS = 450
-    private const val MAX_CONCURRENCY = 48
+    private const val NIO_BATCH_SIZE = 128
+    private const val NIO_CONNECT_TIMEOUT_MS = 320L
+    private const val HTTP_VERIFY_CONCURRENCY = 16
 
     private val probeClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(1200, TimeUnit.MILLISECONDS)
-        .readTimeout(1800, TimeUnit.MILLISECONDS)
-        .writeTimeout(1200, TimeUnit.MILLISECONDS)
+        .connectTimeout(900, TimeUnit.MILLISECONDS)
+        .readTimeout(1400, TimeUnit.MILLISECONDS)
+        .writeTimeout(900, TimeUnit.MILLISECONDS)
         .retryOnConnectionFailure(false)
         .build()
 
@@ -84,65 +89,92 @@ object LanDiscovery {
             add(DEFAULT_PORT)
         }.toList()
 
-        val targets = LinkedHashSet<Pair<String, Int>>()
+        val seenTargets = HashSet<Pair<String, Int>>()
+        val found = mutableListOf<DiscoveredServer>()
+        val foundLock = Mutex()
+        val httpSemaphore = Semaphore(HTTP_VERIFY_CONCURRENCY)
 
-        // 1. Prioritize current server and recently connected servers.
-        (listOf(currentServer) + recentServers).forEach { raw ->
-            val url = raw.toHttpUrlOrNull() ?: return@forEach
-            if (url.scheme == "http" && isPrivateHost(url.host)) {
-                targets.add(url.host to url.port)
+        suspend fun probeBatch(batch: List<Pair<String, Int>>) {
+            if (batch.isEmpty()) return
+            val openPorts = findOpenPortsNio(batch)
+            if (openPorts.isEmpty()) return
+            coroutineScope {
+                openPorts.map { (host, port, tcpMs) ->
+                    async {
+                        httpSemaphore.withPermit {
+                            val server = verifyComfyServer(host, port, tcpMs) ?: return@withPermit
+                            val added = foundLock.withLock {
+                                if (found.none { it.address == server.address }) {
+                                    found.add(server)
+                                    true
+                                } else false
+                            }
+                            if (added) onFound(server)
+                        }
+                    }
+                }.awaitAll()
             }
         }
 
+        // Wave 1: Current server + recently connected servers (completes in ~30-320ms).
+        val priorityTargets = buildList {
+            (listOf(currentServer) + recentServers).forEach { raw ->
+                val url = raw.toHttpUrlOrNull() ?: return@forEach
+                if (url.scheme == "http" && isPrivateHost(url.host)) {
+                    val pair = url.host to url.port
+                    if (seenTargets.add(pair)) add(pair)
+                }
+            }
+        }
+        probeBatch(priorityTargets)
+
         val localIpStrings = localInterfaces.map { intToIp(it.addressInt) }.toSet()
 
-        // 2. Expand each active local /24 subnet (for larger subnets like /16, scan the device's own /24).
+        // Wave 2: Active local /24 subnet(s) via NIO non-blocking batches (128 sockets at once).
         val scannedPrefixes = HashSet<Int>()
+        val primaryTargets = ArrayList<Pair<String, Int>>(256)
         for (iface in localInterfaces) {
             val effectivePrefix = iface.prefixLength.coerceIn(24, 30)
             val mask = if (effectivePrefix == 0) 0 else (-1 shl (32 - effectivePrefix))
             val network = iface.addressInt and mask
             if (!scannedPrefixes.add(network)) continue
-            val hostCount = (1 shl (32 - effectivePrefix)) - 2
-            for (offset in 1..hostCount.coerceAtMost(254)) {
-                val ip = intToIp(network or offset)
-                if (ip in localIpStrings) continue
-                for (port in ports) targets.add(ip to port)
-            }
-        }
-
-        // 3. If current server is in a different private /24 on a wider network (e.g. 10.x.y.z/16),
-        // also include its /24 neighborhood so IP drift within that subnet is caught.
-        currentUrl?.host?.let(::ipToIntOrNull)?.let { savedInt ->
-            val savedNetwork24 = savedInt and 0xFFFFFF00.toInt()
-            if (scannedPrefixes.add(savedNetwork24) && localInterfaces.any { sameLanBlock(it.addressInt, savedInt) }) {
-                for (offset in 1..254) {
-                    val ip = intToIp(savedNetwork24 or offset)
+            val hostCount = ((1 shl (32 - effectivePrefix)) - 2).coerceAtMost(254)
+            for (port in ports) {
+                for (offset in 1..hostCount) {
+                    val ip = intToIp(network or offset)
                     if (ip in localIpStrings) continue
-                    for (port in ports) targets.add(ip to port)
+                    val pair = ip to port
+                    if (seenTargets.add(pair)) primaryTargets.add(pair)
                 }
             }
         }
+        for (chunk in primaryTargets.chunked(NIO_BATCH_SIZE)) {
+            currentCoroutineContext().ensureActive()
+            probeBatch(chunk)
+        }
 
-        val found = mutableListOf<DiscoveredServer>()
-        val foundLock = Mutex()
-        val semaphore = Semaphore(MAX_CONCURRENCY)
-
-        coroutineScope {
-            targets.map { (host, port) ->
-                async {
-                    semaphore.withPermit {
-                        val server = probeHost(host, port) ?: return@withPermit
-                        val added = foundLock.withLock {
-                            if (found.none { it.address == server.address }) {
-                                found.add(server)
-                                true
-                            } else false
+        // Wave 3 (fallback only): If nothing found yet and saved server is in a neighbor /24
+        // of the same wider private network (e.g. 10.0.x.x/16), scan that /24 too.
+        val hasResult = foundLock.withLock { found.isNotEmpty() }
+        if (!hasResult) {
+            currentUrl?.host?.let(::ipToIntOrNull)?.let { savedInt ->
+                val savedNetwork24 = savedInt and 0xFFFFFF00.toInt()
+                if (scannedPrefixes.add(savedNetwork24) && localInterfaces.any { sameLanBlock(it.addressInt, savedInt) }) {
+                    val fallbackTargets = ArrayList<Pair<String, Int>>(256)
+                    for (port in ports) {
+                        for (offset in 1..254) {
+                            val ip = intToIp(savedNetwork24 or offset)
+                            if (ip in localIpStrings) continue
+                            val pair = ip to port
+                            if (seenTargets.add(pair)) fallbackTargets.add(pair)
                         }
-                        if (added) onFound(server)
+                    }
+                    for (chunk in fallbackTargets.chunked(NIO_BATCH_SIZE)) {
+                        currentCoroutineContext().ensureActive()
+                        probeBatch(chunk)
                     }
                 }
-            }.awaitAll()
+            }
         }
 
         LanScanOutcome.Completed(
@@ -154,18 +186,73 @@ object LanDiscovery {
         )
     }
 
-    private fun probeHost(host: String, port: Int): DiscoveredServer? {
-        val started = System.nanoTime()
-        val reachable = try {
-            Socket().use { socket ->
-                socket.connect(InetSocketAddress(host, port), TCP_TIMEOUT_MS)
-            }
-            true
-        } catch (_: Exception) {
-            false
-        }
-        if (!reachable) return null
+    private data class OpenEndpoint(val host: String, val port: Int, val tcpMs: Long)
 
+    private suspend fun findOpenPortsNio(targets: List<Pair<String, Int>>): List<OpenEndpoint> {
+        val open = ArrayList<OpenEndpoint>()
+        val channels = ArrayList<SocketChannel>(targets.size)
+        val startedNs = System.nanoTime()
+        var selector: Selector? = null
+        try {
+            selector = Selector.open()
+            for ((host, port) in targets) {
+                currentCoroutineContext().ensureActive()
+                val channel = try {
+                    SocketChannel.open().apply {
+                        configureBlocking(false)
+                    }
+                } catch (_: Exception) {
+                    continue
+                }
+                channels.add(channel)
+                try {
+                    val connectedImmediately = channel.connect(InetSocketAddress(host, port))
+                    if (connectedImmediately) {
+                        val elapsedMs = ((System.nanoTime() - startedNs) / 1_000_000L).coerceAtLeast(1L)
+                        open.add(OpenEndpoint(host, port, elapsedMs))
+                        runCatching { channel.close() }
+                    } else {
+                        channel.register(selector, SelectionKey.OP_CONNECT, host to port)
+                    }
+                } catch (_: Exception) {
+                    runCatching { channel.close() }
+                }
+            }
+
+            val deadlineMs = System.nanoTime() / 1_000_000L + NIO_CONNECT_TIMEOUT_MS
+            while (selector.keys().isNotEmpty()) {
+                currentCoroutineContext().ensureActive()
+                val remaining = deadlineMs - System.nanoTime() / 1_000_000L
+                if (remaining <= 0L) break
+                val ready = selector.select(remaining.coerceAtMost(80L))
+                if (ready <= 0) continue
+                val iterator = selector.selectedKeys().iterator()
+                while (iterator.hasNext()) {
+                    val key = iterator.next()
+                    iterator.remove()
+                    val ch = key.channel() as? SocketChannel ?: continue
+                    @Suppress("UNCHECKED_CAST")
+                    val target = key.attachment() as? Pair<String, Int> ?: continue
+                    try {
+                        if (key.isValid && key.isConnectable && ch.finishConnect()) {
+                            val elapsedMs = ((System.nanoTime() - startedNs) / 1_000_000L).coerceAtLeast(1L)
+                            open.add(OpenEndpoint(target.first, target.second, elapsedMs))
+                        }
+                    } catch (_: Exception) {
+                    } finally {
+                        key.cancel()
+                        runCatching { ch.close() }
+                    }
+                }
+            }
+        } finally {
+            channels.forEach { runCatching { it.close() } }
+            runCatching { selector?.close() }
+        }
+        return open
+    }
+
+    private fun verifyComfyServer(host: String, port: Int, tcpMs: Long): DiscoveredServer? {
         val address = "http://$host:$port"
         val stats = fetchJson("$address/system_stats", address) ?: return null
         val system = stats.optJSONObject("system") ?: return null
@@ -182,7 +269,6 @@ object LanDiscovery {
             toolbox.optInt("bridge_protocol") == 1 &&
             toolbox.optBoolean("compatible")
 
-        val latencyMs = ((System.nanoTime() - started) / 1_000_000L).coerceAtLeast(1L)
         return DiscoveredServer(
             address = address,
             host = host,
@@ -191,7 +277,7 @@ object LanDiscovery {
             deviceName = deviceName,
             vramFreeGb = vramFreeGb,
             toolboxReady = toolboxReady,
-            latencyMs = latencyMs,
+            latencyMs = tcpMs,
         )
     }
 

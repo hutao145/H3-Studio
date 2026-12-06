@@ -25,8 +25,8 @@ Android 0.123 起使用独立的配套电脑接口。
 
 ```powershell
 .\distribution\Update-H3Toolbox.ps1 `
-  -SourcePath 'D:\ctrl\下载\ComfyUI-ximiao-H3-Toolbox' `
-  -ComfyPath 'E:\AI\ai quiye\ComfyUI-aki-v3.2\ComfyUI-aki-v3.2\ComfyUI'
+  -SourcePath '<下载的 ComfyUI-ximiao-H3-Toolbox 目录>' `
+  -ComfyPath '<你的 ComfyUI 安装目录>'
 ```
 
 - `-CheckOnly` 只做源码预检，不导入插件、不修改安装目录，也不运行工作流。检查关键函数调用签名、HTTP 路由、手机使用的节点和依赖清单。

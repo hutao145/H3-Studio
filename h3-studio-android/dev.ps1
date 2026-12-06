@@ -5,10 +5,11 @@
 )
 
 $ErrorActionPreference = 'Stop'
-$env:JAVA_HOME = 'D:\ctrl\Android\jdk-21'
+if (-not $env:JAVA_HOME) { throw '请先设置环境变量 JAVA_HOME（需要 JDK 21）' }
 $env:GRADLE_OPTS = "$env:GRADLE_OPTS `"-Dorg.gradle.java.home=$env:JAVA_HOME`""
-$env:ANDROID_HOME = 'D:\ctrl\Android\Sdk'
-$adb = 'D:\ctrl\Android\Sdk\platform-tools\adb.exe'
+if (-not $env:ANDROID_HOME -and $env:ANDROID_SDK_ROOT) { $env:ANDROID_HOME = $env:ANDROID_SDK_ROOT }
+if (-not $env:ANDROID_HOME) { throw '请先设置环境变量 ANDROID_HOME（指向 Android SDK）' }
+$adb = Join-Path $env:ANDROID_HOME 'platform-tools\adb.exe'
 $pkg = 'com.h3.studio'
 $root = $PSScriptRoot
 $out = Join-Path $root 'debug'
@@ -23,12 +24,18 @@ function Build {
     Pop-Location
     if ($code -ne 0) { throw '编译失败' }
     $apk = Get-ChildItem "$root\app\build\outputs\apk\$Variant\*.apk" | Select-Object -First 1
-    $badging = & "$env:ANDROID_HOME\build-tools\36.0.0\aapt2.exe" dump badging $apk.FullName
-    if ($LASTEXITCODE -ne 0) { throw '无法读取 APK 构建信息' }
-    if ($Variant -eq 'release' -and ($badging -match '^application-debuggable')) { throw 'Release APK 意外启用了调试' }
+    $aapt2 = Get-ChildItem (Join-Path $env:ANDROID_HOME 'build-tools') -Recurse -Filter 'aapt2.exe' -ErrorAction SilentlyContinue |
+        Sort-Object FullName -Descending | Select-Object -First 1
+    if ($aapt2) {
+        $badging = & $aapt2.FullName dump badging $apk.FullName
+        if ($LASTEXITCODE -ne 0) { throw '无法读取 APK 构建信息' }
+        if ($Variant -eq 'release' -and ($badging -match '^application-debuggable')) { throw 'Release APK 意外启用了调试' }
+    }
     Write-Host ("构建类型：{0}，APK 大小：{1:N1} MB" -f $Variant, ($apk.Length / 1MB))
-    Copy-Item $apk.FullName 'D:\ctrl\下载\H3创作.apk' -Force
-    Copy-Item $apk.FullName "D:\ctrl\下载\H3创作-$Variant.apk" -Force
+    if ($env:H3_APK_EXPORT_DIR -and (Test-Path $env:H3_APK_EXPORT_DIR)) {
+        Copy-Item $apk.FullName (Join-Path $env:H3_APK_EXPORT_DIR 'H3创作.apk') -Force
+        Copy-Item $apk.FullName (Join-Path $env:H3_APK_EXPORT_DIR "H3创作-$Variant.apk") -Force
+    }
     $apk.FullName
 }
 
