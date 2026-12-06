@@ -13,11 +13,15 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
@@ -25,6 +29,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -43,14 +49,22 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.RadioButton
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.blur.LayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.Computer
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
@@ -115,8 +129,12 @@ fun App(initialPage: AppPage = AppPage.Main) {
     val sheetOpen = sheetsAllowed && Ui.sheet != null
     var sheetMounted by remember(sheetsAllowed) { mutableStateOf(false) }
     if (sheetOpen) SideEffect { sheetMounted = true }
-    // Keep the page available to the glass until the closing animation has finished.
-    val sheetBackdrop = if (sheetOpen || sheetMounted) rememberPageBackdrop() else null
+    val discoveryServers = Store.discoveryPromptServers
+    val discoveryOpen = discoveryServers.isNotEmpty() && navigator.stack.last() != AppPage.Connection
+    var discoveryMounted by remember { mutableStateOf(false) }
+    if (discoveryOpen) SideEffect { discoveryMounted = true }
+    // Keep the page available to the glass until closing animations have finished.
+    val overlayBackdrop = if (sheetOpen || sheetMounted || discoveryOpen || discoveryMounted) rememberPageBackdrop() else null
     val librarySessionOpen = sheetOpen || sheetMounted || !sheetsAllowed
     val libraries = remember(Store.server, Store.libraryVersion, librarySessionOpen) { LibrarySession() }
     val resultProjects = remember(Store.server) {
@@ -128,7 +146,7 @@ fun App(initialPage: AppPage = AppPage.Main) {
         LocalResultsProjects provides resultProjects,
     ) {
         Scaffold(snackbarHost = { SnackbarHost(snackbar, modifier = Modifier.padding(bottom = 150.dp)) }) {
-            H3NavHost(navigator, Modifier.fillMaxSize().recordBackdrop(sheetBackdrop)) {
+            H3NavHost(navigator, Modifier.fillMaxSize().recordBackdrop(overlayBackdrop)) {
                 entry<AppPage> { screen ->
                     when (screen) {
                         AppPage.Main -> MainTabs()
@@ -154,8 +172,80 @@ fun App(initialPage: AppPage = AppPage.Main) {
                 entry<GenerationPreviewPage> { page -> GenerationPreviewScreen(page.promptId) }
                 entry<MediaPage>(swipeDismiss = NavSwipeDirection.None) { page -> MediaScreen(page.output, page.url) }
             }
-            if (sheetsAllowed) Sheets(sheetBackdrop, onDismissFinished = { sheetMounted = false })
+            if (sheetsAllowed) Sheets(overlayBackdrop, onDismissFinished = { sheetMounted = false })
+            LanDiscoveryDialog(
+                show = discoveryOpen,
+                servers = discoveryServers,
+                backdrop = overlayBackdrop,
+                onDismissFinished = { discoveryMounted = false },
+            )
             CrashReport()
+        }
+    }
+}
+
+@Composable
+private fun LanDiscoveryDialog(
+    show: Boolean,
+    servers: List<DiscoveredServer>,
+    backdrop: LayerBackdrop?,
+    onDismissFinished: () -> Unit,
+) {
+    var cachedServers by remember { mutableStateOf(servers) }
+    if (servers.isNotEmpty()) SideEffect { cachedServers = servers }
+    val shown = if (servers.isNotEmpty()) servers else cachedServers
+    var selectedAddress by remember(shown) { mutableStateOf(shown.firstOrNull()?.address) }
+    val selected = shown.firstOrNull { it.address == selectedAddress } ?: shown.firstOrNull()
+    val title = if (shown.size <= 1) "发现局域网电脑" else "发现 ${shown.size} 台局域网电脑"
+    val summary = "原地址 ${Store.server.substringAfter("://")} 暂时无法连接，是否切换到新发现的 ComfyUI？"
+
+    GlassDialog(
+        show = show,
+        backdrop = backdrop,
+        onDismissRequest = { Store.dismissDiscoveryPrompt() },
+        onDismissFinished = onDismissFinished,
+        title = title,
+        summary = summary,
+    ) {
+        if (shown.isNotEmpty()) {
+            Panel(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                insideMargin = PaddingValues(0.dp),
+            ) {
+                Column(Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
+                    shown.forEach { target ->
+                        val isSelected = target.address == selected?.address
+                        BasicComponent(
+                            title = target.displayTitle,
+                            summary = target.displaySummary,
+                            startAction = { PreferenceIcon(MiuixIcons.Symbol.Computer.toImageVector()) },
+                            endActions = if (shown.size > 1) {
+                                {
+                                    RadioButton(
+                                        selected = isSelected,
+                                        onClick = { selectedAddress = target.address },
+                                    )
+                                }
+                            } else {
+                                {}
+                            },
+                            onClick = { selectedAddress = target.address },
+                        )
+                    }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            GlassDialogButton(
+                onClick = { Store.dismissDiscoveryPrompt() },
+                modifier = Modifier.weight(1f),
+            ) { Text("暂不切换") }
+            GlassDialogButton(
+                onClick = { selected?.let(Store::acceptDiscoveredServer) },
+                enabled = selected != null,
+                role = GlassDialogButtonRole.Primary,
+                modifier = Modifier.weight(1f),
+            ) { Text("切换并连接") }
         }
     }
 }

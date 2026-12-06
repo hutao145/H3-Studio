@@ -1,5 +1,7 @@
 package com.h3.studio
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -40,6 +42,7 @@ import top.yukonga.miuix.kmp.basic.TabRowWithContour
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.round
@@ -61,16 +64,29 @@ internal fun JSONObject.videoFrameLabel(): String {
     }
 }
 
+private fun Double.secondsLabel() = "${toString().removeSuffix(".0")} 秒"
+private fun draftLabel(mode: String) = if (mode == "motion") "一采预览" else "预览草稿"
+
 @Composable
-internal fun VideoFramePreference(mode: String, form: JSONObject) {
-    ArrowPreference(title = "画幅", onClick = { Ui.open("frame:$mode") }, endActions = {
-        Text(form.videoFrameLabel(), style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-    })
+internal fun VideoGenerationPreference(mode: String, form: JSONObject) {
+    val summary = buildList {
+        add(form.videoFrameLabel())
+        if (form.getString("ratio") != CustomVideoRatio) add(form.getDouble("mp").mpLabel())
+        if (mode == "video") add(if (form.getBoolean("follow")) "跟随参考视频" else form.getDouble("seconds").secondsLabel())
+        add(if (form.getBoolean("draft")) draftLabel(mode) else "完整成片")
+    }.joinToString(" · ")
+    ArrowPreference(title = "生成参数", summary = summary, onClick = { Ui.open("generation:$mode") })
 }
 
 @Composable
-internal fun VideoFrameSheet(mode: String) {
+internal fun VideoGenerationSheet(mode: String) {
     val form = Store.form(mode)
+    val motion = mode == "motion"
+    var mp by rememberSaveable { mutableStateOf(form.getDouble("mp")) }
+    var seconds by rememberSaveable { mutableStateOf(form.getDouble("seconds")) }
+    var follow by rememberSaveable { mutableStateOf(form.getBoolean("follow")) }
+    var draft by rememberSaveable { mutableStateOf(form.getBoolean("draft")) }
+    var keepAudio by rememberSaveable { mutableStateOf(form.optBoolean("keepAudio", true)) }
     var ratio by rememberSaveable { mutableStateOf(form.getString("ratio")) }
     var width by rememberSaveable { mutableStateOf(form.getInt("customWidth").toString()) }
     var height by rememberSaveable { mutableStateOf(form.getInt("customHeight").toString()) }
@@ -89,45 +105,65 @@ internal fun VideoFrameSheet(mode: String) {
     }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        TabRowWithContour(tabs = listOf("横屏", "竖屏"), selectedTabIndex = if (portrait) 1 else 0,
-            onTabSelected = { index ->
-                tabPortrait = index == 1
-                if (custom) orientDimensions(tabPortrait)
-            })
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val gap = 6.dp
-            val columns = ((maxWidth + gap) / (60.dp * LocalDensity.current.fontScale + gap)).toInt().coerceIn(2, 5)
-            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(gap)) {
-                presets.chunked(columns).forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                        row.forEach { key ->
-                            FrameTile(key.orientedRatio(portrait), selected = ratio == key, modifier = Modifier.weight(1f)) {
-                                tabPortrait = portrait
-                                if (key == CustomVideoRatio && !custom) orientDimensions(portrait)
-                                ratio = key
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            TabRowWithContour(tabs = listOf("横屏", "竖屏"), selectedTabIndex = if (portrait) 1 else 0,
+                onTabSelected = { index ->
+                    tabPortrait = index == 1
+                    if (custom) orientDimensions(tabPortrait)
+                })
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val gap = 6.dp
+                val columns = ((maxWidth + gap) / (60.dp * LocalDensity.current.fontScale + gap)).toInt().coerceIn(2, 5)
+                Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                    presets.chunked(columns).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                            row.forEach { key ->
+                                FrameTile(key.orientedRatio(portrait), selected = ratio == key, modifier = Modifier.weight(1f)) {
+                                    tabPortrait = portrait
+                                    if (key == CustomVideoRatio && !custom) orientDimensions(portrait)
+                                    ratio = key
+                                }
                             }
+                            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                         }
-                        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
-        }
-        if (custom) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DimensionField("宽（像素）", width, { width = it }, Modifier.weight(1f))
-                DimensionField("高（像素）", height, { height = it }, Modifier.weight(1f))
+            if (custom) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DimensionField("宽（像素）", width, { width = it }, Modifier.weight(1f))
+                    DimensionField("高（像素）", height, { height = it }, Modifier.weight(1f))
+                }
+                val hint = when {
+                    pixels == null -> "宽和高均为 64–8192 像素"
+                    pixels.first != w || pixels.second != h -> "按 32 像素对齐：${pixels.first} × ${pixels.second}"
+                    else -> null
+                }
+                if (hint != null) Text(hint, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
             }
-            val hint = when {
-                pixels == null -> "宽和高均为 64–8192 像素"
-                pixels.first != w || pixels.second != h -> "按 32 像素对齐：${pixels.first} × ${pixels.second}"
-                else -> null
+            Column {
+                if (!custom) {
+                    val sizes = (listOf(0.2, 0.4, 0.8) + form.getDouble("mp")).distinct()
+                    H3DropdownPreference(title = "画质", items = sizes.map { it.mpLabel() }, selectedIndex = sizes.indexOf(mp),
+                        onSelectedIndexChange = { mp = sizes[it] })
+                }
+                if (!motion) {
+                    val times = (listOf(4.0, 8.0, 12.0) + form.getDouble("seconds")).distinct()
+                    H3DropdownPreference(title = "时长", items = listOf("跟随参考视频") + times.map { it.secondsLabel() },
+                        selectedIndex = if (follow) 0 else times.indexOf(seconds) + 1,
+                        onSelectedIndexChange = { i -> follow = i == 0; if (i > 0) seconds = times[i - 1] })
+                }
+                H3DropdownPreference(title = "生成方式", items = listOf(draftLabel(mode), "完整成片"),
+                    selectedIndex = if (draft) 0 else 1, onSelectedIndexChange = { draft = it == 0 })
+                if (motion) SwitchPreference(title = "保留视频原声", checked = keepAudio, onCheckedChange = { keepAudio = it })
             }
-            if (hint != null) Text(hint, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
         }
         TextButton(text = "确定", enabled = !custom || pixels != null, modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.textButtonColorsPrimary(), onClick = {
                 Store.edit(mode) {
-                    put("ratio", ratio).put("orientation", if (portrait) "竖" else "横")
+                    put("ratio", ratio).put("orientation", if (portrait) "竖" else "横").put("draft", draft)
+                    if (!custom) put("mp", mp)
+                    if (motion) put("keepAudio", keepAudio) else put("follow", follow).put("seconds", seconds)
                     if (custom && pixels != null) put("customWidth", pixels.first).put("customHeight", pixels.second)
                 }
                 Ui.close()

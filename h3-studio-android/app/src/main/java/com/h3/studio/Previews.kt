@@ -1,6 +1,7 @@
 package com.h3.studio
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -96,7 +97,7 @@ fun MaterialSourcePreview() {
 @Composable
 private fun VideoFramePreview(mode: String) {
     Store.preview(LocalContext.current, 0, mode)
-    H3Theme { Panel(insideMargin = androidx.compose.foundation.layout.PaddingValues(16.dp)) { VideoFrameSheet(mode) } }
+    H3Theme { Panel(modifier = Modifier.heightIn(max = 620.dp), insideMargin = androidx.compose.foundation.layout.PaddingValues(16.dp)) { VideoGenerationSheet(mode) } }
 }
 
 @Preview(name = "横屏画幅", widthDp = 375, showBackground = true)

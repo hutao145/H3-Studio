@@ -118,7 +118,7 @@ private val TITLES = mapOf(
     "clear" to "清空描述？", "refs" to "角色图片", "stop" to "停止当前生成？",
     "source:audio" to "添加音频", "library:audio" to "音频素材库",
     "result-projects" to "选择项目", "browse-clips" to "项目片段", "submission-error" to "提交失败", "output-actions" to "作品操作",
-    "clip-actions" to "片段操作", "frame:video" to "画幅", "frame:motion" to "画幅",
+    "clip-actions" to "片段操作", "generation:video" to "生成参数", "generation:motion" to "生成参数",
 )
 
 @Composable
@@ -170,7 +170,8 @@ fun Sheets(backdrop: LayerBackdrop?, onDismissFinished: () -> Unit) {
                 val shown = page.route
                 pages.SaveableStateProvider(shown) {
                 val libraryPicker = shown.startsWith("library-picker:")
-                if (libraryPicker) DisposableEffect(shown) { onDispose { pages.removeState(shown) } }
+                val generationSettings = shown.startsWith("generation:")
+                if (libraryPicker || generationSettings) DisposableEffect(shown) { onDispose { pages.removeState(shown) } }
                 val library = shown.startsWith("library:") || libraryPicker
                 val fixedHeight = library || shown == "browse-clips" || shown == "result-projects"
                 Column(if (fixedHeight) Modifier.height(sheetHeight) else Modifier.heightIn(max = sheetHeight)) {
@@ -190,7 +191,7 @@ fun Sheets(backdrop: LayerBackdrop?, onDismissFinished: () -> Unit) {
                     }
                     val bodyModifier = when {
                         fixedHeight -> Modifier.weight(1f)
-                        shown == "project" -> Modifier.weight(1f, fill = false).padding(bottom = 16.dp)
+                        shown == "project" || generationSettings -> Modifier.weight(1f, fill = false).padding(bottom = 16.dp)
                         else -> Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)
                     }
                     Column(bodyModifier) {
@@ -211,7 +212,7 @@ fun Sheets(backdrop: LayerBackdrop?, onDismissFinished: () -> Unit) {
                     shown == "library:audio" -> ReferenceLibrary("audio")
                     shown == "library:video" -> VideoLibrary()
                     libraryPicker -> LibraryDirectory(scope = shown.substringAfter(':'), onDone = { if (Ui.sheet == shown) Ui.back() })
-                    shown.startsWith("frame:") -> VideoFrameSheet(shown.substringAfter(':'))
+                    generationSettings -> VideoGenerationSheet(shown.substringAfter(':'))
                     shown == "project" -> Projects(projectsByServer)
                     shown == "clips" -> Clips()
                     shown == "browse-clips" -> ResultsProjectClips()

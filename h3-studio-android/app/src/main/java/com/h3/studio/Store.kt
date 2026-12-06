@@ -109,8 +109,25 @@ object Store {
     private val resultsMutex = Mutex()
     var requestConnection: () -> Unit = {}
     private var connectionCheck: Job? = null
+    private var discoveryJob: Job? = null
+    private var autoScanAttempted = false
+    private var dismissedPromptAddresses = emptySet<String>()
+    private var localNetworkPermitted = true
+    private var recentServers = mutableListOf<String>()
 
     var server by mutableStateOf("")
+    var autoDiscoverLan by mutableStateOf(true)
+        private set
+    var discoveredServers by mutableStateOf<List<DiscoveredServer>>(emptyList())
+        private set
+    var scanningLan by mutableStateOf(false)
+        private set
+    var lanScanError by mutableStateOf<String?>(null)
+        private set
+    var lanScanDone by mutableStateOf(false)
+        private set
+    var discoveryPromptServers by mutableStateOf<List<DiscoveredServer>>(emptyList())
+        private set
     var mode by mutableStateOf("image")
     var tab by mutableStateOf(0)
     val forms = mutableStateMapOf<String, JSONObject>()
@@ -257,6 +274,19 @@ object Store {
         prefs.edit().putBoolean("keep-awake", value).apply()
     }
 
+    fun updateAutoDiscoverLan(value: Boolean) {
+        autoDiscoverLan = value
+        prefs.edit().putBoolean("auto-discover-lan", value).apply()
+    }
+
+    private fun recordRecentServer(address: String) {
+        val normalized = runCatching { Api.normalizeAddress(address) }.getOrNull() ?: return
+        recentServers.removeAll { it == normalized }
+        recentServers.add(0, normalized)
+        while (recentServers.size > 8) recentServers.removeAt(recentServers.lastIndex)
+        prefs.edit().putString("recent-servers", recentServers.joinToString("\n")).apply()
+    }
+
     fun hideOutput(output: Output) {
         hiddenOutputKeys = hiddenOutputKeys + output.resultKey
         prefs.edit().putStringSet("hidden-outputs-$server", hiddenOutputKeys).apply()
@@ -305,6 +335,9 @@ object Store {
         monetEnabled = prefs.getBoolean("monet-enabled", false)
         themeSeed = prefs.getString("theme-seed", null)?.let(ThemeSeed::valueOf) ?: ThemeSeed.Wallpaper
         keepAwake = prefs.getBoolean("keep-awake", false)
+        autoDiscoverLan = prefs.getBoolean("auto-discover-lan", true)
+        recentServers = prefs.getString("recent-servers", "").orEmpty()
+            .lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(8).toMutableList()
         templates = JSONObject(app.assets.open("workflows.json").bufferedReader().readText())
             .put("motionV16", JSONObject(app.assets.open("motion-v1.6.json").bufferedReader().use { it.readText() }))
         server = Api.normalizeAddress(prefs.getString("server", "http://10.168.191.11:8188")!!)
@@ -413,9 +446,13 @@ object Store {
     }
 
     fun finishOnboarding(value: String) {
-        if (!updateServer(value)) return
+        val address = try { Api.normalizeAddress(value) } catch (error: IllegalArgumentException) {
+            connectionError = error.message
+            return
+        }
         prefs.edit().putBoolean("onboarded", true).apply()
         onboarded = true
+        updateServer(address)
     }
 
     fun updateServer(value: String): Boolean {
@@ -442,6 +479,8 @@ object Store {
         previewPromptId = null
         generationPreview = null
         previewNode = ""
+        discoveryPromptServers = emptyList()
+        dismissedPromptAddresses = emptySet()
         suspendConnection()
         httpStatus = "未检测"
         toolboxStatus = "未检测"
@@ -466,6 +505,11 @@ object Store {
     }
 
     fun resume() {
+        localNetworkPermitted = true
+        if (!onboarded) {
+            if (!scanningLan && !lanScanDone) scanLanDevices(promptOnSwitch = false)
+            return
+        }
         if (!connected) {
             connect()
             checkServer()
@@ -492,6 +536,9 @@ object Store {
         pollingJob?.cancel()
         reconnectJob?.cancel()
         connectionCheck?.cancel()
+        discoveryJob?.cancel()
+        scanningLan = false
+        autoScanAttempted = false
         checkingServer = false
         connectionGeneration++
         socket?.cancel()
@@ -501,9 +548,84 @@ object Store {
     }
 
     fun networkPermissionDenied() {
+        localNetworkPermitted = false
         suspendConnection()
         connectionStatus = "需要局域网权限"
         connectionError = "请在系统应用权限中允许 H3 创作访问附近设备／本地网络，然后重新连接。"
+        lanScanError = "需要局域网权限后才能搜索附近设备"
+    }
+
+    fun scanLanDevices(promptOnSwitch: Boolean = false) {
+        if (!localNetworkPermitted) {
+            lanScanError = "需要局域网权限后才能搜索附近设备"
+            return
+        }
+        discoveryJob?.cancel()
+        val scanServer = server
+        discoveryJob = scope.launch {
+            scanningLan = true
+            lanScanError = null
+            lanScanDone = false
+            discoveredServers = emptyList()
+            try {
+                val outcome = LanDiscovery.scan(
+                    context = context,
+                    currentServer = scanServer,
+                    recentServers = recentServers.toList(),
+                ) { found ->
+                    withContext(Dispatchers.Main) {
+                        val next = (discoveredServers.filterNot { it.address == found.address } + found)
+                            .sortedWith(
+                                compareByDescending<DiscoveredServer> { it.toolboxReady }
+                                    .thenByDescending { it.address == server }
+                                    .thenBy { it.latencyMs }
+                            )
+                        discoveredServers = next
+                    }
+                }
+                when (outcome) {
+                    is LanScanOutcome.Unavailable -> {
+                        lanScanError = outcome.reason
+                    }
+                    is LanScanOutcome.Completed -> {
+                        discoveredServers = outcome.servers
+                        lanScanDone = true
+                        if (promptOnSwitch && onboarded && !connected && scanServer == server) {
+                            val candidates = outcome.servers.filter {
+                                it.address != server && it.address !in dismissedPromptAddresses
+                            }
+                            if (candidates.isNotEmpty()) {
+                                discoveryPromptServers = candidates
+                            }
+                        }
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                lanScanError = error.message ?: "局域网搜索失败"
+            } finally {
+                scanningLan = false
+            }
+        }
+    }
+
+    private fun triggerAutoLanDiscovery() {
+        if (!onboarded || !autoDiscoverLan || !localNetworkPermitted || connected || autoScanAttempted || scanningLan) return
+        autoScanAttempted = true
+        scanLanDevices(promptOnSwitch = true)
+    }
+
+    fun dismissDiscoveryPrompt() {
+        dismissedPromptAddresses = dismissedPromptAddresses + discoveryPromptServers.map { it.address }
+        discoveryPromptServers = emptyList()
+    }
+
+    fun acceptDiscoveredServer(target: DiscoveredServer) {
+        discoveryPromptServers = emptyList()
+        if (updateServer(target.address)) {
+            message = "已切换到 ${target.displayAddress}"
+        }
     }
 
     fun checkServer() {
@@ -521,6 +643,7 @@ object Store {
                 if (address == server) {
                     httpStatus = "ComfyUI 接口可访问"
                     serverInfo = stats
+                    recordRecentServer(address)
                 }
                 try {
                     val toolbox = api.toolboxCapabilities(refresh = true)
@@ -555,6 +678,7 @@ object Store {
                 if (address == server && isActive) {
                     httpStatus = error.message ?: "接口连接失败"
                     if (toolboxStatus == "正在检测") toolboxStatus = "未完成检测"
+                    triggerAutoLanDiscovery()
                 }
             } finally {
                 if (address == server && isActive) checkingServer = false
@@ -600,6 +724,8 @@ object Store {
                     connected = true
                     connectionStatus = "已连接"
                     connectionError = null
+                    discoveryPromptServers = emptyList()
+                    recordRecentServer(server)
                     if (!checkingServer) checkServer()
                     Store.launch { refreshResults(); if (mode != "image") loadClips() }
                 }
@@ -676,6 +802,7 @@ object Store {
                     connected = false
                     connectionStatus = "正在重连"
                     connectionError = reason
+                    triggerAutoLanDiscovery()
                     reconnectJob?.cancel()
                     reconnectJob = scope.launch {
                         delay(3000)

@@ -195,34 +195,12 @@ fun LazyListScope.createPage(mode: String) {
         item(key = "prompt") { PromptCard(mode) }
         if (!motion) item(key = "refs") { References(mode) }
         item(key = "settings") {
-            var expanded by rememberSaveable(mode) { mutableStateOf(mode == "image") }
-            val rotation by animateFloatAsState(if (expanded) -90f else 90f, tween(UiTransitionMillis, easing = UiEasing), label = "parameter-chevron")
+            val navigator = LocalNavigator.current
             Panel(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp), insideMargin = PaddingValues(0.dp)) {
-                BasicComponent(
-                    title = "生成参数",
-                    summary = when {
-                        expanded -> null
-                        !image && f.getString("ratio") == CustomVideoRatio -> f.videoFrameLabel()
-                        else -> {
-                            val frame = if (image) f.getString("ratio").substringBefore(' ') else f.videoFrameLabel()
-                            "$frame · ${f.getDouble("mp").mpLabel()}"
-                        }
-                    },
-                    onClick = { expanded = !expanded },
-                    endActions = {
-                        Icon(
-                            MiuixIcons.Symbol.Next.toImageVector(),
-                            contentDescription = if (expanded) "收起" else "展开",
-                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = rotation },
-                        )
-                    },
-                )
-                AnimatedVisibility(
-                    visible = expanded,
-                    enter = expandVertically(tween(UiTransitionMillis, easing = UiEasing)) + fadeIn(tween(UiFadeMillis)),
-                    exit = shrinkVertically(tween(UiTransitionMillis, easing = UiEasing)) + fadeOut(tween(UiFadeMillis)),
-                ) { Column { Settings(mode) } }
+                if (image) ImageGenerationSettings() else {
+                    VideoGenerationPreference(mode, f)
+                    ArrowPreference(title = "高级设置", onClick = { navigator.open(AppPage.Advanced) })
+                }
             }
         }
     }
@@ -341,60 +319,38 @@ private fun References(mode: String) {
 }
 
 @Composable
-private fun Settings(mode: String) {
+private fun ImageGenerationSettings() {
+    val f = Store.form("image")
     val navigator = LocalNavigator.current
-    val f = Store.form(mode)
-    val image = mode == "image"
-    val motion = mode == "motion"
-    if (image) {
-        val ratios = Store.templates.getJSONObject("image").getJSONArray("ratios").let { a -> List(a.length()) { a.getString(it) } }
-        H3DropdownPreference(
-            items = ratios.map { it.substringBefore(" ") },
-            selectedIndex = ratios.indexOf(f.optString("ratio")).coerceAtLeast(0),
-            title = "画面比例",
-            onSelectedIndexChange = { i -> Store.edit(mode) { put("ratio", ratios[i]) } },
-        )
-    } else {
-        VideoFramePreference(mode, f)
-    }
-    if (image || f.getString("ratio") != CustomVideoRatio) {
-        val sizes = if (image) listOf(0.5, 1.0, 2.0) else listOf(0.2, 0.4, 0.8)
-        val mp = f.optDouble("mp")
-        val sizeOptions = if (sizes.any { it == mp }) sizes else sizes + mp
-        H3DropdownPreference(
-            items = sizeOptions.map { it.mpLabel() },
-            selectedIndex = sizeOptions.indexOf(mp),
-            title = "画质",
-            onSelectedIndexChange = { i -> Store.edit(mode) { put("mp", sizeOptions[i]) } },
-        )
-    }
-    if (image) {
-        SwitchPreference(checked = f.optBoolean("optimize", true), onCheckedChange = { v -> Store.edit(mode) { put("optimize", v) } }, title = "自动优化描述")
-    } else {
-        if (!motion) {
-            val seconds = listOf(4.0, 8.0, 12.0)
-            val now = f.optDouble("seconds")
-            val options = if (seconds.contains(now)) seconds else seconds + now
-            H3DropdownPreference(
-                items = listOf("跟随参考视频") + options.map { "${it.toInt()} 秒" },
-                selectedIndex = if (f.optBoolean("follow")) 0 else options.indexOf(now) + 1,
-                title = "时长",
-                onSelectedIndexChange = { i ->
-                    Store.edit(mode) { if (i == 0) put("follow", true) else put("follow", false).put("seconds", options[i - 1]) }
-                },
-            )
-        }
-        H3DropdownPreference(
-            items = listOf(if (motion) "一采预览" else "预览草稿", "完整成片"),
-            selectedIndex = if (f.optBoolean("draft")) 0 else 1,
-            title = "生成方式",
-            onSelectedIndexChange = { i -> Store.edit(mode) { put("draft", i == 0) } },
-        )
-        if (motion) {
-            SwitchPreference(checked = f.optBoolean("keepAudio", true), onCheckedChange = { v -> Store.edit(mode) { put("keepAudio", v) } }, title = "保留视频原声")
+    var expanded by rememberSaveable { mutableStateOf(true) }
+    val rotation by animateFloatAsState(if (expanded) -90f else 90f, tween(UiTransitionMillis, easing = UiEasing), label = "parameter-chevron")
+    BasicComponent(
+        title = "生成参数",
+        summary = if (expanded) null else "${f.getString("ratio").substringBefore(' ')} · ${f.getDouble("mp").mpLabel()}",
+        onClick = { expanded = !expanded },
+        endActions = {
+            Icon(MiuixIcons.Symbol.Next.toImageVector(), contentDescription = if (expanded) "收起" else "展开",
+                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = rotation })
+        },
+    )
+    AnimatedVisibility(
+        visible = expanded,
+        enter = expandVertically(tween(UiTransitionMillis, easing = UiEasing)) + fadeIn(tween(UiFadeMillis)),
+        exit = shrinkVertically(tween(UiTransitionMillis, easing = UiEasing)) + fadeOut(tween(UiFadeMillis)),
+    ) {
+        Column {
+            val ratios = Store.templates.getJSONObject("image").getJSONArray("ratios").let { a -> List(a.length()) { a.getString(it) } }
+            H3DropdownPreference(items = ratios.map { it.substringBefore(' ') }, selectedIndex = ratios.indexOf(f.getString("ratio")).coerceAtLeast(0),
+                title = "画面比例", onSelectedIndexChange = { i -> Store.edit("image") { put("ratio", ratios[i]) } })
+            val mp = f.getDouble("mp")
+            val sizes = (listOf(0.5, 1.0, 2.0) + mp).distinct()
+            H3DropdownPreference(items = sizes.map { it.mpLabel() }, selectedIndex = sizes.indexOf(mp), title = "画质",
+                onSelectedIndexChange = { i -> Store.edit("image") { put("mp", sizes[i]) } })
+            SwitchPreference(checked = f.optBoolean("optimize", true), onCheckedChange = { v -> Store.edit("image") { put("optimize", v) } }, title = "自动优化描述")
+            ArrowPreference(title = "高级设置", onClick = { navigator.open(AppPage.Advanced) })
         }
     }
-    ArrowPreference(title = "高级设置", onClick = { navigator.open(AppPage.Advanced) })
 }
 
 @Composable

@@ -34,7 +34,7 @@ fun AdvancedScreen() {
                     NumberField("画面像素量（百万）", form.optString("mp")) { value -> value.toDoubleOrNull()?.let { Store.edit(mode) { put("mp", it) } } }
                 }
             }
-            if (video) VideoFramePreference(mode, form)
+            if (video) VideoGenerationPreference(mode, form)
         }
         if (video) {
             section("采样与画质", "sampling") {
